@@ -51,10 +51,10 @@
             fixed="right"
             label="Option"
             width="200">
-            <div slot-scope="scope">
-              <icon-btn name="Edit" icon="ios-create" @click.native="openAnnouncementDialog(scope.row.id)"></icon-btn>
-              <icon-btn name="Delete" icon="ios-trash" @click.native="deleteAnnouncement(scope.row.id)"></icon-btn>
-            </div>
+            <template #default="scope">
+              <icon-btn name="Edit" icon="ios-create" @click="openAnnouncementDialog(scope.row.id)"></icon-btn>
+              <icon-btn name="Delete" icon="ios-trash" @click="deleteAnnouncement(scope.row.id)"></icon-btn>
+            </template>
           </el-table-column>
         </el-table>
         <div class="panel-options">
@@ -71,7 +71,7 @@
       </div>
     </Panel>
     <!--对话框-->
-    <el-dialog :title="announcementDialogTitle" :visible.sync="showEditAnnouncementDialog"
+    <el-dialog :title="announcementDialogTitle" v-model="showEditAnnouncementDialog"
                @open="onOpenEditDialog" :close-on-click-modal="false">
       <el-form label-position="top">
         <el-form-item :label="$t('m.Announcement_Title')" required>
@@ -93,8 +93,8 @@
         </div>
       </el-form>
       <template #footer><span class="dialog-footer">
-          <cancel @click.native="showEditAnnouncementDialog = false"></cancel>
-          <save type="primary" @click.native="submitAnnouncement"></save>
+          <cancel @click="showEditAnnouncementDialog = false"></cancel>
+          <save type="primary" @click="submitAnnouncement"></save>
         </span></template>
     </el-dialog>
   </div>

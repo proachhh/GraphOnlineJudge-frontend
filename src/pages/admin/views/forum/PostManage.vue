@@ -11,7 +11,7 @@
           </el-col>
           <el-col :span="selectedPosts.length ? 18 : 24">
             <el-input v-model="keyword" prefix-icon="el-icon-search"
-                      placeholder="搜索帖子标题或内容" @keyup.enter.native="currentChange(1)">
+                      placeholder="搜索帖子标题或内容" @keyup.enter="currentChange(1)">
             </el-input>
           </el-col>
         </el-row>
@@ -44,7 +44,7 @@
         <el-table-column prop="view_count" label="浏览数" width="80" align="center"></el-table-column>
         <el-table-column fixed="right" label="操作" width="100" align="center">
           <template #default="{row}">
-            <icon-btn name="删除" icon="ios-trash" @click.native="deletePost(row.id)"></icon-btn>
+            <icon-btn name="删除" icon="ios-trash" @click="deletePost(row.id)"></icon-btn>
           </template>
         </el-table-column>
       </el-table>
@@ -59,7 +59,7 @@
         </el-pagination>
       </div>
     </Panel>
-    <el-dialog title="帖子内容预览" :visible.sync="previewVisible" width="800px" top="5vh">
+    <el-dialog title="帖子内容预览" v-model="previewVisible" width="800px" top="5vh">
       <div v-html="previewHtml" style="max-height:70vh;overflow-y:auto"></div>
     </el-dialog>
   </div>

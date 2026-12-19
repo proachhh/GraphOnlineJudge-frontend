@@ -72,7 +72,7 @@
     </Panel>
 
     <!-- 处理举报对话框 -->
-    <el-dialog :title="'处理举报'" :visible.sync="showHandleDialog"
+    <el-dialog :title="'处理举报'" v-model="showHandleDialog"
                :close-on-click-modal="false" width="520px">
       <el-form label-width="80px" label-position="left">
         <el-form-item label="举报人">
@@ -96,11 +96,11 @@
         </el-form-item>
       </el-form>
       <template #footer><span class="dialog-footer">
-        <cancel @click.native="showHandleDialog = false">取消</cancel>
-        <save @click.native="confirmHandle" :loading="handling">确认处理</save>
+        <cancel @click="showHandleDialog = false">取消</cancel>
+        <save @click="confirmHandle" :loading="handling">确认处理</save>
       </span></template>
     </el-dialog>
-    <el-dialog title="内容预览" :visible.sync="previewVisible" width="750px" top="5vh">
+    <el-dialog title="内容预览" v-model="previewVisible" width="750px" top="5vh">
       <div v-html="previewHtml" style="max-height:70vh;overflow-y:auto"></div>
     </el-dialog>
   </div>

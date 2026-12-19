@@ -39,12 +39,12 @@
         style="margin-top:16px;text-align:right"
         :page-size="pageSize"
         :total="total"
-        :current-page.sync="page"
+        v-model:current-page="page"
         @current-change="load"
         layout="prev,pager,next"/>
     </el-card>
 
-    <el-dialog :visible.sync="detailVisible" title="反馈详情" width="600px">
+    <el-dialog v-model="detailVisible" title="反馈详情" width="600px">
       <div v-if="detail">
         <p><b>用户：</b>{{ detail.username }}</p>
         <p><b>标题：</b>{{ detail.title }}</p>

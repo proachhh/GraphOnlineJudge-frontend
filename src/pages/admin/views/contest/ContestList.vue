@@ -72,16 +72,16 @@
           fixed="right"
           width="250"
           label="Operation">
-          <div slot-scope="scope">
-            <icon-btn name="Edit" icon="ios-create" @click.native="goEdit(scope.row.id)"></icon-btn>
-            <icon-btn name="Problem" icon="ios-list" @click.native="goContestProblemList(scope.row.id)"></icon-btn>
+          <template #default="scope">
+            <icon-btn name="Edit" icon="ios-create" @click="goEdit(scope.row.id)"></icon-btn>
+            <icon-btn name="Problem" icon="ios-list" @click="goContestProblemList(scope.row.id)"></icon-btn>
             <icon-btn name="Announcement" icon="ios-information-circle"
-                      @click.native="goContestAnnouncement(scope.row.id)"></icon-btn>
+                      @click="goContestAnnouncement(scope.row.id)"></icon-btn>
             <icon-btn icon="ios-download" name="Download Accepted Submissions"
-                      @click.native="openDownloadOptions(scope.row.id)"></icon-btn>
+                      @click="openDownloadOptions(scope.row.id)"></icon-btn>
             <icon-btn icon="ios-trash" name="Delete Contest"
-                      @click.native="deleteContest(scope.row.id)"></icon-btn>
-          </div>
+                      @click="deleteContest(scope.row.id)"></icon-btn>
+          </template>
         </el-table-column>
       </el-table>
       <div class="panel-options">
@@ -96,7 +96,7 @@
     </Panel>
     <el-dialog title="Download Contest Submissions"
                width="30%"
-               :visible.sync="downloadDialogVisible">
+               v-model="downloadDialogVisible">
       <el-switch v-model="excludeAdmin" active-text="Exclude admin submissions"></el-switch>
       <template #footer><span class="dialog-footer">
         <el-button type="primary" @click="downloadSubmissions">确 定</el-button>

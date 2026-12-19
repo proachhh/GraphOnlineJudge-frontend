@@ -30,7 +30,7 @@
       <div v-html="websiteFooter" style="display:inline"></div>
     </div>
 
-    <el-dialog :title="$t('m.Latex_Editor')" :visible.sync="katexVisible">
+    <el-dialog :title="$t('m.Latex_Editor')" v-model="katexVisible">
       <KatexEditor></KatexEditor>
     </el-dialog>
   </div>

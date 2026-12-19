@@ -16,7 +16,7 @@
         prefix-icon="el-icon-search"
         clearable
         class="search-input"
-        @keyup.enter.native="doSearch"
+        @keyup.enter="doSearch"
         @clear="doSearch">
         <template #append><el-button icon="el-icon-search" @click="doSearch">搜索</el-button></template>
       </el-input>

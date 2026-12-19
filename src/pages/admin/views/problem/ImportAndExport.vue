@@ -99,7 +99,7 @@
         </span>
       </div>
       <div style="display: flex; margin-bottom: 15px;">
-        <el-input v-model="lojUrl" placeholder="输入 LOJ 题目编号，如 1" @keyup.enter.native="fetchLojProblem" :disabled="lojFetching">
+        <el-input v-model="lojUrl" placeholder="输入 LOJ 题目编号，如 1" @keyup.enter="fetchLojProblem" :disabled="lojFetching">
           <template #append><el-button icon="el-icon-fa-download" @click="fetchLojProblem" :loading="lojFetching">获取题目</el-button></template>
         </el-input>
       </div>

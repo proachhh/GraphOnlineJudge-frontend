@@ -62,7 +62,7 @@
           fixed="right"
           label="Options">
           <template #default="scope">
-            <icon-btn name="Delete" icon="ios-trash" @click.native="deleteJudgeServer(scope.row.hostname)"></icon-btn>
+            <icon-btn name="Delete" icon="ios-trash" @click="deleteJudgeServer(scope.row.hostname)"></icon-btn>
           </template>
         </el-table-column>
       </el-table>

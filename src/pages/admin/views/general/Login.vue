@@ -27,14 +27,14 @@
           <p class="form-subtitle">请输入管理员账号以进入后台</p>
         </div>
 
-        <el-form :model="loginForm" :rules="loginRules" ref="loginForm" class="login-form" @submit.native.prevent="handleLogin">
+        <el-form :model="loginForm" :rules="loginRules" ref="loginForm" class="login-form" @submit.prevent="handleLogin">
           <el-form-item prop="account">
             <el-input
               v-model="loginForm.account"
               placeholder="用户名"
               prefix-icon="el-icon-user"
               size="medium"
-              @keyup.enter.native="handleLogin">
+              @keyup.enter="handleLogin">
             </el-input>
           </el-form-item>
           <el-form-item prop="password">
@@ -44,7 +44,7 @@
               placeholder="密码"
               prefix-icon="el-icon-lock"
               size="medium"
-              @keyup.enter.native="handleLogin">
+              @keyup.enter="handleLogin">
             </el-input>
           </el-form-item>
           <el-button

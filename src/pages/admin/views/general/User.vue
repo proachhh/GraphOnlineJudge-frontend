@@ -51,8 +51,8 @@
 
         <el-table-column fixed="right" label="Option" width="200">
           <template #default="{row}">
-            <icon-btn name="Edit" icon="ios-create" @click.native="openUserDialog(row.id)"></icon-btn>
-            <icon-btn name="Delete" icon="ios-trash" @click.native="deleteUsers([row.id])"></icon-btn>
+            <icon-btn name="Edit" icon="ios-create" @click="openUserDialog(row.id)"></icon-btn>
+            <icon-btn name="Delete" icon="ios-trash" @click="deleteUsers([row.id])"></icon-btn>
           </template>
         </el-table-column>
       </el-table>
@@ -118,7 +118,7 @@
             class="page"
             layout="prev, pager, next"
             :page-size="uploadUsersPageSize"
-            :current-page.sync="uploadUsersCurrentPage"
+            v-model:current-page="uploadUsersCurrentPage"
             :total="uploadUsers.length">
           </el-pagination>
         </div>
@@ -173,7 +173,7 @@
       </el-form>
     </Panel>
     <!--对话框-->
-    <el-dialog :title="$t('m.User_Info')" :visible.sync="showUserDialog" :close-on-click-modal="false">
+    <el-dialog :title="$t('m.User_Info')" v-model="showUserDialog" :close-on-click-modal="false">
       <el-form :model="user" label-width="120px" label-position="left">
         <el-row :gutter="20">
           <el-col :span="12">
@@ -244,8 +244,8 @@
         </el-row>
       </el-form>
       <template #footer><span class="dialog-footer">
-        <cancel @click.native="showUserDialog = false">Cancel</cancel>
-        <save @click.native="saveUser()"></save>
+        <cancel @click="showUserDialog = false">Cancel</cancel>
+        <save @click="saveUser()"></save>
       </span></template>
     </el-dialog>
   </div>

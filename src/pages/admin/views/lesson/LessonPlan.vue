@@ -60,10 +60,10 @@
             fixed="right"
             :label="$t('m.Option')"
             width="200">
-            <div slot-scope="scope">
-              <icon-btn :name="$t('m.Edit')" icon="ios-create" @click.native="openLessonPlanDialog(scope.row.id)"></icon-btn>
-              <icon-btn :name="$t('m.Delete')" icon="ios-trash" @click.native="deleteLessonPlan(scope.row.id)"></icon-btn>
-            </div>
+            <template #default="scope">
+              <icon-btn :name="$t('m.Edit')" icon="ios-create" @click="openLessonPlanDialog(scope.row.id)"></icon-btn>
+              <icon-btn :name="$t('m.Delete')" icon="ios-trash" @click="deleteLessonPlan(scope.row.id)"></icon-btn>
+            </template>
           </el-table-column>
         </el-table>
         <div class="panel-options">
@@ -83,7 +83,7 @@
     </Panel>
 
     <!-- 批量导入 Markdown 文件对话框 -->
-    <el-dialog :title="$t('m.Batch_Import_MD_Title')" :visible.sync="showBatchImport"
+    <el-dialog :title="$t('m.Batch_Import_MD_Title')" v-model="showBatchImport"
                :close-on-click-modal="false" width="60%" @close="resetBatchImport">
       <p class="batch-import-desc">{{ $t('m.Batch_Import_Desc_MD') }}</p>
       <div class="batch-upload-area">
@@ -119,7 +119,7 @@
     </el-dialog>
 
     <!-- 教案编辑对话框 -->
-    <el-dialog :title="lessonPlanDialogTitle" :visible.sync="showEditDialog"
+    <el-dialog :title="lessonPlanDialogTitle" v-model="showEditDialog"
                :close-on-click-modal="false" width="80%">
       <el-form label-position="top" :model="lessonPlan" ref="form">
         <el-row :gutter="20">
@@ -208,7 +208,7 @@
           </el-col>
         </el-row>
 
-        <el-dialog :title="$t('m.PDF_Preview')" :visible.sync="showPdfPreview" width="80%">
+        <el-dialog :title="$t('m.PDF_Preview')" v-model="showPdfPreview" width="80%">
           <embed :src="lessonPlan.pdf_file" type="application/pdf" width="100%" height="700px" />
         </el-dialog>
 

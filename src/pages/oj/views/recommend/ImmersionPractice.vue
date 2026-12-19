@@ -1,5 +1,5 @@
 <template>
-  <div class="immersion-container">
+  <div class="problem-page-root">
     <div v-if="loading" class="loading-state">
       <Spin size="large">
         <Icon type="ios-loading" size="48" class="spin-icon"></Icon>
@@ -14,243 +14,212 @@
       <Button @click="refetch" style="margin-left: 8px">重新加载</Button>
     </div>
 
-    <div v-else class="flex-container" :class="{ 'horizontal-mode': layoutMode === 'horizontal' }">
-      <div id="problem-main">
-        <!-- 布局切换 -->
-        <div class="layout-toggle-row">
-          <el-button icon="el-icon-arrow-left" size="small" plain @click="$router.back()" style="margin-right:12px">返回</el-button>
-          <RadioGroup v-model="layoutMode" type="button" size="small">
-            <Radio label="horizontal">
-              <Icon type="ios-pause" :style="{ transform: 'rotate(90deg)' }" size="14" />
-              <span style="font-size: 12px; margin-left: 2px">左右</span>
-            </Radio>
-            <Radio label="vertical">
-              <Icon type="ios-pause" size="14" />
-              <span style="font-size: 12px; margin-left: 2px">上下</span>
-            </Radio>
-          </RadioGroup>
+    <template v-else>
+      <!-- 左侧：推荐题目列表（竞赛侧栏样式） -->
+      <div class="recommend-sidebar">
+        <div class="sidebar-header">
+          <Icon type="ios-photos" size="16" />
+          <span>推荐题目</span>
+          <span class="sidebar-count">{{ problemList.length }}</span>
         </div>
-
-        <!-- 推荐理由 -->
-        <div v-if="currentProblem.reason" class="reason-note-top">
-          <span class="rn-dot"></span>
-          <span>{{ currentProblem.reason }}</span>
+        <div class="sidebar-list">
+          <div
+            v-for="(p, idx) in problemList"
+            :key="p._id || idx"
+            class="sidebar-item"
+            :class="{ active: idx === currentIndex, solved: p.my_status === 0 }"
+            @click="jumpTo(idx)"
+          >
+            <span class="sidebar-idx">{{ idx + 1 }}</span>
+            <span class="sidebar-ptitle" :title="(p.reason ? p.reason + ' | ' : '') + (p.title || '')">{{ cleanTitle(p.title) }}</span>
+            <Icon v-if="p.my_status === 0" type="ios-checkmark-circle" class="sidebar-solved-icon" />
+          </div>
         </div>
+        <div class="sidebar-footer">
+          <div class="sidebar-nav-btns">
+            <Button size="small" :disabled="currentIndex <= 0" @click="prevProblem">
+              <Icon type="ios-arrow-back" /> 上一题
+            </Button>
+            <Button size="small" :disabled="currentIndex >= problemList.length - 1" @click="nextProblem">
+              下一题 <Icon type="ios-arrow-forward" />
+            </Button>
+          </div>
+          <Button size="small" type="info" ghost @click="refetch" style="width: 100%; margin-top: 6px">
+            <Icon type="ios-refresh" /> 换一批推荐
+          </Button>
+        </div>
+      </div>
 
-        <!-- 题目描述 + 代码编辑器容器 -->
-        <div class="problem-layout-wrapper" :class="layoutMode">
-          <div class="layout-left" :style="layoutLeftStyle">
-            <Panel :padding="40" shadow>
-          <template #title><div class="panel-title-row">
-            <span class="problem-title-id">#{{ currentProblem._id }}.</span>
-            <span class="problem-title-text">{{ currentProblem.title }}</span>
-            <span class="diff-tag" :class="diffClass">{{ diffLabel }}</span>
-          </div></template>
+      <!-- 右侧：2×2 四卡片做题区（同题目页布局） -->
+      <div class="flex-container full-width-layout recommend-mode">
+        <div id="problem-main">
+          <div class="layout-toggle-row">
+            <div class="toggle-left">
+              <el-button icon="el-icon-arrow-left" size="small" plain @click="$router.back()">返回</el-button>
+            </div>
+            <div v-if="currentProblem.reason" class="reason-note-top">
+              <span class="rn-dot"></span>
+              <span>{{ currentProblem.reason }}</span>
+            </div>
+          </div>
 
-          <div id="problem-content" class="markdown-body" v-katex :key="'katex-' + currentIndex">
-            <p class="title">{{ $t('m.Description') }}</p>
-            <p class="content" v-html="currentProblem.description"></p>
+          <div class="quad-grid" ref="quadGrid" :style="gridStyle">
+            <div class="q-col q-col-left">
+              <Panel class="q-card q-tl" :padding="40" shadow :style="{height: leftTopHeight + '%'}">
+                <template #title><div class="problem-title-header">
+                  <span class="problem-title-id">#{{ currentProblem._id }}.</span>
+                  <span class="problem-title-text">{{ cleanTitle(currentProblem.title) }}</span>
+                  <span class="diff-tag" :class="diffClass">{{ diffLabel }}</span>
+                </div></template>
+                <div id="problem-content" class="markdown-body">
+                  <p class="title">{{ $t('m.Description') }}</p>
+                  <p class="content" v-html="currentProblem.description"></p>
+                  <p class="title">{{ $t('m.Input') }}</p>
+                  <p class="content" v-if="currentProblem.input_description" v-html="currentProblem.input_description"></p>
+                  <p class="content placeholder" v-else>{{ $t('m.None') }}</p>
+                  <p class="title">{{ $t('m.Output') }}</p>
+                  <p class="content" v-if="currentProblem.output_description" v-html="currentProblem.output_description"></p>
+                  <p class="content placeholder" v-else>{{ $t('m.None') }}</p>
 
-            <p class="title">{{ $t('m.Input') }}</p>
-            <p class="content" v-html="currentProblem.input_description"></p>
+                  <div v-if="currentProblem.samples && currentProblem.samples.length">
+                    <div v-for="(sample, index) of currentProblem.samples" :key="index">
+                      <div class="sample">
+                        <div class="sample-input">
+                          <p class="title">{{ $t('m.Sample_Input') }} {{ index + 1 }}
+                            <a class="copy"
+                               v-clipboard:copy="sample.input"
+                               v-clipboard:success="onCopy"
+                               v-clipboard:error="onCopyError">
+                              <Icon type="ios-clipboard"></Icon>
+                            </a>
+                          </p>
+                          <pre>{{ sample.input }}</pre>
+                        </div>
+                        <div class="sample-output">
+                          <p class="title">{{ $t('m.Sample_Output') }} {{ index + 1 }}</p>
+                          <pre>{{ sample.output }}</pre>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
 
-            <p class="title">{{ $t('m.Output') }}</p>
-            <p class="content" v-html="currentProblem.output_description"></p>
+                  <div v-if="currentProblem.hint">
+                    <p class="title">{{ $t('m.Hint') }}</p>
+                    <Card dis-hover>
+                      <div class="content" v-html="currentProblem.hint"></div>
+                    </Card>
+                  </div>
 
-            <div v-for="(sample, index) in currentProblem.samples" :key="index">
-              <div class="sample">
-                <div class="sample-input">
-                  <p class="title">{{ $t('m.Sample_Input') }} {{ index + 1 }}
-                    <a class="copy"
-                       v-clipboard:copy="sample.input"
-                       v-clipboard:success="onCopy"
-                       v-clipboard:error="onCopyError">
-                      <Icon type="ios-clipboard"></Icon>
-                    </a>
-                  </p>
-                  <pre>{{ sample.input }}</pre>
+                  <div v-if="currentProblem.source">
+                    <p class="title">{{ $t('m.Source') }}</p>
+                    <p class="content">{{ currentProblem.source }}</p>
+                  </div>
                 </div>
-                <div class="sample-output">
-                  <p class="title">{{ $t('m.Sample_Output') }} {{ index + 1 }}</p>
-                  <pre>{{ sample.output }}</pre>
-                </div>
-              </div>
+              </Panel>
+
+              <div class="q-splitter q-splitter-h" @mousedown="startRowResize('left', $event)"></div>
+
+              <AICard
+                class="q-card q-bl"
+                title="智能解题提示"
+                icon="ios-bulb"
+                iconColor="#ff9900"
+                btnText="获取提示"
+                btnType="warning"
+                :fetchFn="fetchHint"
+                :streamFn="fetchHintStream"
+              />
             </div>
 
-            <div v-if="currentProblem.hint">
-              <p class="title">{{ $t('m.Hint') }}</p>
-              <Card dis-hover>
-                <div class="content" v-html="currentProblem.hint"></div>
+            <div class="q-splitter q-splitter-v" @mousedown="startColResize($event)"></div>
+
+            <div class="q-col q-col-right">
+              <Card class="q-card q-tr" :padding="20" id="submit-code" dis-hover :style="{height: rightTopHeight + '%'}">
+                <div class="q-meta-grid">
+                  <span class="q-meta-item"><b>ID</b>{{ currentProblem._id || '—' }}</span>
+                  <span class="q-meta-item"><b>{{ $t('m.Time_Limit') }}</b>{{ currentProblem.time_limit || 1000 }}MS</span>
+                  <span class="q-meta-item"><b>{{ $t('m.Memory_Limit') }}</b>{{ currentProblem.memory_limit || 256 }}MB</span>
+                  <span class="q-meta-item"><b>{{ $t('m.IOMode') }}</b>{{ currentProblemIO }}</span>
+                  <span v-if="currentProblem.difficulty" class="q-meta-item"><b>{{ $t('m.Level') }}</b>{{ difficultyText }}</span>
+                  <span class="q-meta-item q-meta-tags"><b>{{ $t('m.Tags') }}</b>
+                    <Tag v-for="tag in currentProblem.tags" :key="tag" size="small">{{ tagDisplayName(tag) }}</Tag>
+                  </span>
+                </div>
+
+                <CodeMirror ref="codeMirror" :value.sync="code"
+                            :languages="problemLanguages"
+                            :language="language"
+                            :theme="theme"
+                            @resetCode="onResetToTemplate"
+                            @changeTheme="onChangeTheme"
+                            @changeLang="onChangeLang"></CodeMirror>
+
+                <div class="submit-row">
+                  <div class="submit-row-left">
+                    <Button type="primary" icon="ios-create" :loading="submitting" @click="submitCode"
+                            :disabled="!code.trim()">
+                      <span v-if="submitting">{{ $t('m.Submitting') }}</span>
+                      <span v-else>{{ $t('m.Submit') }}</span>
+                    </Button>
+                    <Button type="success" v-if="submissionId" @click="handleRoute('/status/' + submissionId)">
+                      <Icon type="ios-pulse"></Icon>
+                      查看状态
+                    </Button>
+                  </div>
+                </div>
+
+                <div class="status" v-if="statusVisible">
+                  <span>{{ $t('m.Status') }}</span>
+                  <Tag type="dot" :color="submissionStatus.color" @click.native="handleRoute('/status/' + submissionId)">
+                    {{ $t('m.' + submissionStatus.text.replace(/ /g, '_')) }}
+                  </Tag>
+                </div>
+
+                <div class="alert-row">
+                  <Alert v-if="currentProblem.my_status === 0 && !statusVisible" type="success" show-icon>
+                    {{ $t('m.You_have_solved_the_problem') }}
+                  </Alert>
+                </div>
+              </Card>
+
+              <div class="q-splitter q-splitter-h" @mousedown="startRowResize('right', $event)"></div>
+
+              <Card class="q-card q-br" dis-hover :padding="20">
+                <div class="self-test-section">
+                  <div class="self-test-head">
+                    <p class="self-test-label">{{ $t('m.Self_Test') }}</p>
+                    <Button type="primary" :loading="selfTesting" @click="runSelfTest">
+                      {{ $t('m.Self_Test') }}
+                    </Button>
+                  </div>
+                  <div class="self-test-row">
+                    <div class="self-test-left">
+                      <p class="self-test-col-title">{{ $t('m.Self_Test_Input') }}</p>
+                      <textarea v-model="selfTestInput" rows="5"
+                                :placeholder="$t('m.Self_Test_Placeholder')"
+                                class="self-test-textarea"></textarea>
+                    </div>
+                    <div class="self-test-right">
+                      <p class="self-test-col-title">
+                        {{ $t('m.Self_Test_Output') }}
+                        <span v-if="selfTestResult" class="self-test-meta" :class="{ success: selfTestResult.success }">
+                          <span v-if="selfTestResult.success" class="self-test-tag self-test-tag-success">{{ $t('m.Self_Test_Run') }} {{ $t('m.Success') }}</span>
+                          <span v-else class="self-test-tag self-test-tag-error">{{ $t('m.Error') }}</span>
+                          <span v-if="selfTestResult.success" class="meta-text">{{ $t('m.Time') }}: {{ selfTestResult.time_cost }}ms</span>
+                          <span v-if="selfTestResult.success" class="meta-text">{{ $t('m.Memory') }}: {{ (selfTestResult.memory_cost / 1024 / 1024).toFixed(2) }}MB</span>
+                        </span>
+                      </p>
+                      <pre v-if="selfTestResult" class="self-test-pre">{{ selfTestResult.output || selfTestResult.error }}</pre>
+                      <pre v-else class="self-test-pre self-test-pre-empty">{{ $t('m.Self_Test_Output_Hint') }}</pre>
+                    </div>
+                  </div>
+                </div>
               </Card>
             </div>
-
-            <div v-if="currentProblem.source">
-              <p class="title">{{ $t('m.Source') }}</p>
-              <p class="content">{{ currentProblem.source }}</p>
-            </div>
-
-            <div v-if="layoutMode === 'horizontal'" class="problem-info-inline">
-              <Divider />
-              <div class="info-inline-grid">
-                <span class="info-inline-item"><b>ID</b> {{ currentProblem._id }}</span>
-                <span class="info-inline-item"><b>{{ $t('m.Time_Limit') }}</b> {{ currentProblem.time_limit || 1000 }}MS</span>
-                <span class="info-inline-item"><b>{{ $t('m.Memory_Limit') }}</b> {{ currentProblem.memory_limit || 256 }}MB</span>
-                <span class="info-inline-item"><b>{{ $t('m.IOMode') }}</b> {{ currentProblemIO }}</span>
-                <span v-if="currentProblem.difficulty" class="info-inline-item"><b>{{ $t('m.Level') }}</b> {{ difficultyText }}</span>
-                <span class="info-inline-item"><b>{{ $t('m.Tags') }}</b>
-                  <Tag v-for="tag in currentProblem.tags" :key="tag" size="small">{{ tagDisplayName(tag) }}</Tag>
-                </span>
-              </div>
-            </div>
-          </div>
-        </Panel>
-          </div>
-
-          <div v-if="layoutMode === 'horizontal'" class="resize-handle" @mousedown="startResize"></div>
-          <div v-show="isResizing" class="resize-overlay" @mouseup="stopResize" @mousemove="handleResize"></div>
-
-          <div class="layout-right" :style="layoutRightStyle">
-
-        <AICard
-          title="智能解题提示"
-          icon="ios-bulb"
-          iconColor="#ff9900"
-          btnText="获取提示"
-          btnType="warning"
-          :fetchFn="fetchHint"
-          :streamFn="fetchHintStream"
-        />
-
-        <Card :padding="20" id="submit-code" dis-hover>
-          <CodeMirror ref="codeMirror" :value.sync="code"
-                      :languages="problemLanguages"
-                      :language="language"
-                      :theme="theme"
-                      @resetCode="onResetToTemplate"
-                      @changeTheme="onChangeTheme"
-                      @changeLang="onChangeLang"></CodeMirror>
-
-          <div class="self-test-section">
-            <p class="self-test-label">{{ $t('m.Self_Test') }}</p>
-            <div class="self-test-row">
-              <div class="self-test-left">
-                <p class="self-test-col-title">{{ $t('m.Self_Test_Input') }}</p>
-                <textarea v-model="selfTestInput" rows="5"
-                          :placeholder="$t('m.Self_Test_Placeholder')"
-                          class="self-test-textarea"></textarea>
-              </div>
-              <div class="self-test-right">
-                <p class="self-test-col-title">
-                  {{ $t('m.Self_Test_Output') }}
-                  <span v-if="selfTestResult" class="self-test-meta" :class="{ success: selfTestResult.success }">
-                    <span v-if="selfTestResult.success" class="self-test-tag self-test-tag-success">{{ $t('m.Self_Test_Run') }} {{ $t('m.Success') }}</span>
-                    <span v-else class="self-test-tag self-test-tag-error">{{ $t('m.Error') }}</span>
-                    <span v-if="selfTestResult.success" class="meta-text">{{ $t('m.Time') }}: {{ selfTestResult.time_cost }}ms</span>
-                    <span v-if="selfTestResult.success" class="meta-text">{{ $t('m.Memory') }}: {{ (selfTestResult.memory_cost / 1024 / 1024).toFixed(2) }}MB</span>
-                  </span>
-                </p>
-                <pre v-if="selfTestResult" class="self-test-pre">{{ selfTestResult.output || selfTestResult.error }}</pre>
-                <pre v-else class="self-test-pre self-test-pre-empty">{{ $t('m.Self_Test_Output_Hint') }}</pre>
-              </div>
-            </div>
-          </div>
-
-          <div class="submit-row">
-            <div class="submit-row-left">
-              <Button type="primary" icon="ios-create" :loading="submitting" @click="submitCode"
-                      :disabled="!code.trim()">
-                <span v-if="submitting">{{ $t('m.Submitting') }}</span>
-                <span v-else>{{ $t('m.Submit') }}</span>
-              </Button>
-              <Button type="primary" :loading="selfTesting" @click="runSelfTest">
-                {{ $t('m.Self_Test') }}
-              </Button>
-            </div>
-          </div>
-
-          <div class="status" v-if="statusVisible">
-            <span>{{ $t('m.Status') }}</span>
-            <Tag type="dot" :color="submissionStatus.color" @click.native="handleRoute('/status/' + submissionId)">
-              {{ $t('m.' + submissionStatus.text.replace(/ /g, '_')) }}
-            </Tag>
-          </div>
-
-          <div class="alert-row">
-            <Alert v-if="currentProblem.my_status === 0 && !statusVisible" type="success" show-icon>
-              {{ $t('m.You_have_solved_the_problem') }}
-            </Alert>
-          </div>
-        </Card>
-
-        <div class="nav-bottom">
-          <Button @click="prevProblem" :disabled="currentIndex <= 0">
-            <Icon type="ios-arrow-back" /> 上一题
-          </Button>
-          <div class="nav-center">
-            <div class="dot-nav">
-              <span
-                v-for="(p, idx) in problemList"
-                :key="p._id"
-                class="dot"
-                :class="{ active: idx === currentIndex }"
-                @click="jumpTo(idx)"
-                :title="p._id + '. ' + p.title"
-              ></span>
-            </div>
-            <span class="progress-text">{{ currentIndex + 1 }} / {{ problemList.length }}</span>
-          </div>
-          <Button @click="nextProblem" :disabled="currentIndex >= problemList.length - 1">
-            下一题 <Icon type="ios-arrow-forward" />
-          </Button>
-        </div>
           </div>
         </div>
       </div>
-
-      <div id="right-column" v-show="layoutMode === 'vertical'">
-        <Card id="info">
-          <template #title><div class="header">
-            <Icon type="ios-information-circle"></Icon>
-            <span class="card-title">{{ $t('m.Information') }}</span>
-          </div></template>
-          <ul>
-            <li><p>ID</p><p>{{ currentProblem._id }}</p></li>
-            <li><p>{{ $t('m.Time_Limit') }}</p><p>{{ currentProblem.time_limit || 1000 }}MS</p></li>
-            <li><p>{{ $t('m.Memory_Limit') }}</p><p>{{ currentProblem.memory_limit || 256 }}MB</p></li>
-            <li><p>{{ $t('m.IOMode') }}</p><p>{{ currentProblemIO }}</p></li>
-            <li v-if="currentProblem.created_by"><p>{{ $t('m.Created') }}</p><p>{{ currentProblem.created_by.username }}</p></li>
-            <li v-if="currentProblem.difficulty"><p>{{ $t('m.Level') }}</p><p>{{ difficultyText }}</p></li>
-            <li v-if="currentProblem.total_score"><p>{{ $t('m.Score') }}</p><p>{{ currentProblem.total_score }}</p></li>
-            <li><p>{{ $t('m.Tags') }}</p>
-              <p>
-                <Poptip trigger="hover" placement="top" transfer word-wrap width="260">
-                  <a>{{ $t('m.Show') }}</a>
-                  <template #content><div style="display: flex; flex-wrap: wrap; gap: 4px">
-                    <Tag v-for="tag in currentProblem.tags" :key="tag">{{ tagDisplayName(tag) }}</Tag>
-                  </div></template>
-                </Poptip>
-              </p>
-            </li>
-          </ul>
-        </Card>
-
-        <Card id="pieChart" ref="pieChart" :padding="0">
-          <template #title><div class="header">
-            <Icon type="ios-analytics"></Icon>
-            <span class="card-title">{{ $t('m.Statistic') }}</span>
-            <Button type="ghost" size="small" id="detail" @click="graphVisible = !graphVisible">Details</Button>
-          </div></template>
-          <div class="echarts" ref="pieChartDom"></div>
-        </Card>
-
-        <Modal v-model="graphVisible">
-          <div id="pieChart-detail" ref="pieChartDetail"></div>
-          <template #footer><div>
-            <Button type="ghost" @click="graphVisible=false">{{ $t('m.Close') }}</Button>
-          </div></template>
-        </Modal>
-      </div>
-    </div>
+    </template>
 
     <div v-if="resultVisible" class="result-overlay" @click.self="resultVisible = false">
       <div class="result-modal">
@@ -322,15 +291,12 @@
 </template>
 
 <script>
-import { markRaw } from 'vue'
 import api from '@oj/api'
 import { mapGetters } from 'vuex'
 import { JUDGE_STATUS } from '@/utils/constants'
 import storage from '@/utils/storage'
 import CodeMirror from '@oj/components/CodeMirror.vue'
 import AICard from '@oj/components/AICard.vue'
-import { pie, largePie } from '../problem/chartData'
-import * as echarts from 'echarts'
 import { tagDisplayName } from '@/i18n'
 
 const IMMERSION_PREFS_KEY = 'immersion_practice_prefs'
@@ -355,15 +321,10 @@ export default {
       resultVisible: false,
       submissionDetail: { statistic_info: {}, info: {} },
       refreshTimer: null,
-      graphVisible: false,
-      pie: pie,
-      largePie: largePie,
-      pieChart: null,
-      largePieChart: null,
       _savedPrefs: { language: '', theme: 'solarized' },
-      layoutMode: 'horizontal',
       leftWidth: 50,
-      isResizing: false
+      leftTopHeight: 83,
+      rightTopHeight: 74
     }
   },
   computed: {
@@ -415,6 +376,11 @@ export default {
       if (p.io_mode && p.io_mode.io_mode) return p.io_mode.io_mode
       return 'Standard IO'
     },
+    gridStyle () {
+      return {
+        gridTemplateColumns: `${this.leftWidth}% 10px 1fr`
+      }
+    },
     submissionStatus () {
       return {
         text: this.submissionDetail.result !== undefined ? (JUDGE_STATUS[this.submissionDetail.result] ? JUDGE_STATUS[this.submissionDetail.result].name : 'Pending') : 'Pending',
@@ -452,35 +418,24 @@ export default {
     },
     failedDetails () {
       return this.submissionDetail.failed_testcase_details || []
-    },
-    layoutRightStyle () {
-      if (this.layoutMode !== 'horizontal') return {}
-      return { flex: '1', minWidth: '0' }
-    },
-    layoutLeftStyle () {
-      if (this.layoutMode !== 'horizontal') return {}
-      return { width: this.leftWidth + '%', flexShrink: '0' }
     }
   },
   watch: {
     currentIndex () {
       this.loadCurrentProblem()
-    },
-    graphVisible (val) {
-      if (val) {
-        this.$nextTick(() => {
-          this.initLargePieChart()
-        })
-      }
     }
   },
   created () {
     if (!this.isAuthenticated) {
-      this.$router.push({name: 'home'})
+      this.$router.push({ name: 'home' })
       return
     }
     this._restorePrefs()
     this.loadProblems()
+  },
+  mounted () {
+    this._resizeHandler = () => { this.fixLayoutHeights() }
+    window.addEventListener('resize', this._resizeHandler)
   },
   beforeUnmount () {
     this._savePrefs()
@@ -488,12 +443,20 @@ export default {
       clearTimeout(this.refreshTimer)
       this.refreshTimer = null
     }
-    this.disposeCharts()
-    window.removeEventListener('mousemove', this.handleResize)
-    window.removeEventListener('mouseup', this.stopResize)
+    window.removeEventListener('mousemove', this.onGridResize)
+    window.removeEventListener('mouseup', this.endGridResize)
+    window.removeEventListener('resize', this._resizeHandler)
+    if (this._resizeRAF) {
+      cancelAnimationFrame(this._resizeRAF)
+      this._resizeRAF = null
+    }
   },
   methods: {
     tagDisplayName,
+    cleanTitle (title) {
+      if (!title) return title
+      return title.replace(/^「[^」]*」\s*/, '')
+    },
     _restorePrefs () {
       const saved = storage.get(IMMERSION_PREFS_KEY)
       if (saved) {
@@ -547,7 +510,6 @@ export default {
           api.submissionExists(problem._id).then(res => {
             this.problemList[this.currentIndex]['my_status'] = res.data.data ? 0 : -1
           }).catch(() => {})
-          this.changePie(problem)
         }
       }).catch(() => {})
     },
@@ -725,111 +687,85 @@ export default {
       this.$Message.error('Failed to copy code')
     },
     goProblemList () {
-      this.$router.push({name: 'problem-list'})
+      this.$router.push({ name: 'problem-list' })
     },
-    changePie (problemData) {
-      if (!problemData.statistic_info) {
-        problemData.statistic_info = {}
-      }
-      const filtedStatus = ['-1', '-2', '0', '1', '2', '3', '4', '8']
-      for (const k in problemData.statistic_info) {
-        if (filtedStatus.indexOf(k) === -1) {
-          delete problemData.statistic_info[k]
-        }
-      }
-      const acNum = problemData.accepted_number || 0
-      const subNum = problemData.submission_number || 0
-      const data = [
-        {name: 'WA', value: Math.max(0, subNum - acNum)},
-        {name: 'AC', value: acNum}
-      ]
-      this.pie.series[0].data = data
-
-      const data2 = JSON.parse(JSON.stringify(data))
-      data2[1].selected = true
-      this.largePie.series[1].data = data2
-
-      const legend = Object.keys(problemData.statistic_info).map(ele => JUDGE_STATUS[ele].short)
-      if (legend.length === 0) {
-        legend.push('AC', 'WA')
-      }
-      this.largePie.legend.data = legend
-
-      const acCount = problemData.statistic_info['0'] || 0
-      delete problemData.statistic_info['0']
-
-      const largePieData = []
-      Object.keys(problemData.statistic_info).forEach(ele => {
-        largePieData.push({name: JUDGE_STATUS[ele].short, value: problemData.statistic_info[ele]})
-      })
-      largePieData.push({name: 'AC', value: acCount})
-      this.largePie.series[0].data = largePieData
-
-      this.$nextTick(() => {
-        this.initPieChart()
-      })
+    startColResize (e) {
+      this.beginGridResize('col', e)
     },
-    initPieChart () {
-      const dom = this.$refs.pieChartDom
-      if (!dom) return
-      if (this.pieChart) {
-        this.pieChart.dispose()
-      }
-      this.pieChart = markRaw(echarts.init(dom))
-      this.pieChart.setOption(this.pie)
+    startRowResize (side, e) {
+      this.beginGridResize(side === 'left' ? 'rowLeft' : 'rowRight', e)
     },
-    initLargePieChart () {
-      const dom = this.$refs.pieChartDetail
-      if (!dom) return
-      if (this.largePieChart) {
-        this.largePieChart.dispose()
-      }
-      this.largePieChart = markRaw(echarts.init(dom))
-      this.largePieChart.setOption(this.largePie)
-    },
-    disposeCharts () {
-      if (this.pieChart) {
-        this.pieChart.dispose()
-        this.pieChart = null
-      }
-      if (this.largePieChart) {
-        this.largePieChart.dispose()
-        this.largePieChart = null
-      }
-    },
-    startResize (e) {
-      if (this.isResizing) return
-      this.isResizing = true
-      window.addEventListener('mousemove', this.handleResize)
-      window.addEventListener('mouseup', this.stopResize)
-      document.body.style.cursor = 'col-resize'
+    beginGridResize (dir, e) {
+      const splitter = e.target
+      const container = dir === 'col' ? this.$refs.quadGrid : splitter.parentElement
+      if (!container) return
+      this._resizeDir = dir
+      this._resizeRect = container.getBoundingClientRect()
+      this._resizeCardEl = dir === 'col' ? null : splitter.previousElementSibling
+      this._dragVal = null
+      window.addEventListener('mousemove', this.onGridResize)
+      window.addEventListener('mouseup', this.endGridResize)
+      document.body.style.cursor = dir === 'col' ? 'col-resize' : 'row-resize'
       document.body.style.userSelect = 'none'
-      clearTimeout(this._resizeTimer)
-      this._resizeTimer = setTimeout(() => this.stopResize(), 8000)
       e.preventDefault()
     },
-    handleResize (e) {
-      if (!this.isResizing) return
-      const main = this.$el.querySelector('#problem-main')
-      if (!main) return
-      const rect = main.getBoundingClientRect()
-      const w = ((e.clientX - rect.left) / rect.width) * 100
-      this.leftWidth = Math.min(Math.max(w, 30), 70)
+    onGridResize (e) {
+      this._moveEvent = e
+      if (this._resizeRAF) return
+      this._resizeRAF = requestAnimationFrame(() => {
+        this._resizeRAF = null
+        const ev = this._moveEvent
+        if (!ev || !this._resizeDir || !this._resizeRect) return
+        const rect = this._resizeRect
+        if (this._resizeDir === 'col') {
+          const w = Math.min(Math.max(((ev.clientX - rect.left - 5) / rect.width) * 100, 30), 70)
+          this._dragVal = w
+          if (this.$refs.quadGrid) this.$refs.quadGrid.style.gridTemplateColumns = `${w}% 10px 1fr`
+        } else {
+          const h = Math.min(Math.max(((ev.clientY - rect.top - 5) / rect.height) * 100, 15), 85)
+          this._dragVal = h
+          if (this._resizeCardEl) this._resizeCardEl.style.height = h + '%'
+        }
+      })
     },
-    stopResize () {
-      this.isResizing = false
-      window.removeEventListener('mousemove', this.handleResize)
-      window.removeEventListener('mouseup', this.stopResize)
+    endGridResize () {
+      if (this._dragVal != null) {
+        if (this._resizeDir === 'col') {
+          this.leftWidth = this._dragVal
+        } else if (this._resizeDir === 'rowLeft') {
+          this.leftTopHeight = this._dragVal
+        } else if (this._resizeDir === 'rowRight') {
+          this.rightTopHeight = this._dragVal
+        }
+      }
+      this._resizeDir = null
+      this._dragVal = null
+      this._resizeCardEl = null
+      if (this._resizeRAF) {
+        cancelAnimationFrame(this._resizeRAF)
+        this._resizeRAF = null
+      }
+      window.removeEventListener('mousemove', this.onGridResize)
+      window.removeEventListener('mouseup', this.endGridResize)
       document.body.style.cursor = ''
       document.body.style.userSelect = ''
-      clearTimeout(this._resizeTimer)
+      this.fixLayoutHeights()
+    },
+    fixLayoutHeights () {
+      if (this.$refs.codeMirror && this.$refs.codeMirror.editor) {
+        this.$refs.codeMirror.editor.refresh()
+      }
     }
+  },
+  updated () {
+    if (this._resizeDir) return
+    this.fixLayoutHeights()
   }
 }
 </script>
 
 <style lang="less" scoped>
-.immersion-container {
+.problem-page-root {
   .loading-state, .empty-state {
     display: flex;
     flex-direction: column;
@@ -837,347 +773,374 @@ export default {
     justify-content: center;
     min-height: 60vh;
     color: #808695;
-    .spin-icon { animation: spin 1s linear infinite; margin-bottom: 16px; }
-    p { margin: 16px 0; font-size: 17px; }
+
+    .spin-icon {
+      animation: spin 1s linear infinite;
+      margin-bottom: 16px;
+    }
+
+    p {
+      margin: 16px 0;
+      font-size: 17px;
+    }
   }
 }
 
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
-.flex-container {
-  display: flex;
+.flex-container.full-width-layout {
+  max-width: none;
   width: 100%;
-  max-width: 1500px;
-  margin: 0 auto;
-  padding: 40px 24px 80px;
-  background: linear-gradient(180deg, #f0f4f8 0%, #f8fafc 100%);
-  min-height: calc(100vh - 60px);
-}
+  padding: 0;
+  background: #f5f7fa;
+  margin: 0;
+  position: fixed;
+  top: 56px;
+  left: 0;
+  right: 0;
+  bottom: 30px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
 
-#problem-main {
-  flex: 1;
-  min-width: 0;
-  margin-right: 24px;
-
-  :deep(.ivu-panel),
-  :deep(.ivu-card){
+  #problem-main {
+    margin-right: 0;
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 0;
     width: 100%;
-  }
-
-  .panel-title-row {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    .problem-title-id {
-      font-size: 22px;
-      font-weight: 700;
-      color: #1e3a8a;
-    }
-    .problem-title-text {
-      font-size: 22px;
-      font-weight: 600;
-      color: #17233d;
-    }
-    .diff-tag {
-      display: inline-block;
-      font-size: 13px;
-      font-weight: 600;
-      padding: 3px 12px;
-      border-radius: 4px;
-      line-height: 22px;
-      &.easy { background: #19be6b; color: #fff; }
-      &.mid { background: #f90; color: #fff; }
-      &.hard { background: #ed4014; color: #fff; }
-    }
-  }
+    flex-direction: column;
+    padding: 0 10px 10px;
 
-  .reason-note {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    color: #515a6e;
-    font-size: 15px;
-    line-height: 1.7;
-    padding: 14px 18px;
-    margin-bottom: 16px;
-    background: #f8fafc;
-    border-radius: 8px;
-    border-left: 3px solid #2d8cf0;
-    .rn-dot {
+    .layout-toggle-row {
       flex-shrink: 0;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #2d8cf0;
-      margin-top: 8px;
-    }
-  }
-
-  .reason-note-top {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: #1e3a8a;
-    font-size: 15px;
-    font-weight: 500;
-    padding: 10px 20px;
-    margin: 8px 16px;
-    background: #e8f0fe;
-    border-radius: 8px;
-    border-left: 4px solid #1e3a8a;
-    flex-shrink: 0;
-    .rn-dot {
-      flex-shrink: 0;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #1e3a8a;
-    }
-  }
-
-  #problem-content {
-    .title {
-      font-size: 18px;
-      font-weight: 600;
-      color: #17233d;
-      margin: 24px 0 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid #e8eaec;
-    }
-    .content {
-      font-size: 16px;
-      line-height: 1.9;
-      color: #515a6e;
-      :deep(p){ margin: 8px 0; }
-    }
-    .sample {
       display: flex;
-      gap: 16px;
-      margin-top: 8px;
-      .sample-input, .sample-output {
-        flex: 1;
-        pre {
-          background: #f5f7fa;
-          border: 1px solid #e8eaec;
-          border-radius: 6px;
-          padding: 12px 16px;
-          font-size: 14px;
-          line-height: 1.7;
-          color: #333;
-          white-space: pre-wrap;
-          word-break: break-all;
-          margin: 0;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      gap: 12px;
+
+      .toggle-left {
+        flex-shrink: 0;
+      }
+
+      .reason-note-top {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: #1e3a8a;
+        font-size: 13px;
+        font-weight: 500;
+        padding: 6px 14px;
+        background: #e8f0fe;
+        border-radius: 8px;
+        border-left: 4px solid #1e3a8a;
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+
+        span:last-child {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .rn-dot {
+          flex-shrink: 0;
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: #1e3a8a;
         }
       }
     }
-    .copy { color: #2d8cf0; cursor: pointer; margin-left: 8px; font-size: 14px; }
-  }
 
-  .self-test-section {
-    margin-top: 20px;
-    margin-bottom: 12px;
-
-    .self-test-label {
-      font-size: 1rem;
-      font-weight: 600;
-      color: #1e3a8a;
-      margin-bottom: 10px;
-      margin-top: 0;
-    }
-
-    .self-test-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
+    .quad-grid {
+      flex: 1 1 0%;
+      min-height: 0;
       width: 100%;
-    }
-
-    .self-test-left,
-    .self-test-right {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
-
-    .self-test-col-title {
-       font-size: 0.9rem;
-       font-weight: 600;
-       color: #475569;
-       margin-bottom: 8px;
-       margin-top: 0;
-       display: flex;
-       align-items: center;
-       gap: 8px;
-       flex-wrap: wrap;
-     }
-
-     .self-test-meta {
-       display: inline-flex;
-       align-items: center;
-       gap: 8px;
-       flex-wrap: wrap;
-       font-weight: 400;
-
-       .meta-text {
-         font-size: 11px;
-         color: #64748b;
-       }
-     }
-
-    .self-test-textarea,
-    .self-test-pre {
-      width: 100%;
-      margin: 0;
-      padding: 8px;
-      background: #f8fafc;
-      border: 2px solid #e2e8f0;
-      border-radius: 10px;
-      font-family: 'Courier New', monospace;
-      font-size: 13px;
-      line-height: 1.6;
-      color: #334155;
-      outline: none;
-      resize: vertical;
-      min-height: 119px;
-      max-height: 200px;
-      overflow: auto;
-      white-space: pre-wrap;
-      word-break: break-all;
-      box-sizing: border-box;
-
-      &::placeholder {
-        color: #94a3b8;
-      }
-    }
-
-    .self-test-pre-empty {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #94a3b8;
-    }
-
-    .self-test-tag {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 3px;
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 1.5;
-    }
-
-    .self-test-tag-success {
-      background: #dcfce7;
-      color: #16a34a;
-    }
-
-    .self-test-tag-error {
-      background: #fef2f2;
-      color: #ef4444;
-    }
-  }
-
-  .submit-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 16px;
-    .submit-row-left {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-    }
-  }
-
-  .status {
-    margin-top: 12px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 14px;
-    color: #515a6e;
-  }
-
-  .alert-row {
-    margin-top: 12px;
-  }
-
-  .nav-bottom {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 20px;
-    padding: 14px 20px;
-    background: #fff;
-    border-radius: 12px;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
-
-    .nav-center {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-    }
-    .dot-nav {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      justify-content: center;
-      align-items: center;
-      .dot {
-        width: 14px;
-        height: 14px;
-        min-width: 14px;
-        border-radius: 50%;
-        background: #e8eaec;
-        cursor: pointer;
-        transition: all 0.2s;
-        &:hover { background: #2d8cf0; opacity: 0.6; }
-        &.active { background: #2d8cf0; transform: scale(1.3); }
-      }
-    }
-    .progress-text {
-      font-size: 15px;
-      font-weight: 600;
-      color: #17233d;
     }
   }
 }
 
-#right-column {
-  flex: none;
-  width: 320px;
+.problem-title-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 
-  #info {
-    background: white;
-    border-radius: 16px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
-    overflow: hidden;
-    .header {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 1.1rem;
-      font-weight: 600;
-      color: #1e3a8a;
+  .problem-title-id {
+    font-size: 2rem;
+    font-weight: 700;
+    font-family: inherit;
+    color: #1e3a8a;
+  }
+
+  .problem-title-text {
+    font-size: 2rem;
+    font-weight: 700;
+    font-family: inherit;
+    color: #111827;
+  }
+
+  .diff-tag {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 2px 12px;
+    border-radius: 4px;
+    line-height: 20px;
+    flex-shrink: 0;
+
+    &.easy { background: #19be6b; color: #fff; }
+    &.mid { background: #f90; color: #fff; }
+    &.hard { background: #ed4014; color: #fff; }
+  }
+}
+
+#problem-content {
+  padding: 24px;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  min-width: 0;
+
+  :deep(pre) {
+    overflow-x: auto;
+  }
+
+  :deep(img) {
+    max-width: 100%;
+    height: auto;
+  }
+
+  :deep(table) {
+    display: block;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .title {
+    font-size: 1.4rem;
+    font-weight: 600;
+    margin: 40px 0 16px 0;
+    color: #1e3a8a;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #e2e8f0;
+
+    &:first-child {
+      margin-top: 0;
     }
-    ul {
-      list-style: none;
-      padding: 0;
-      margin: 0;
-      li {
-        display: flex;
-        justify-content: space-between;
-        padding: 10px 16px;
-        border-bottom: 1px solid #f1f5f9;
-        p { margin: 0; font-size: 13px; }
-        p:first-child { color: #808695; }
-        p:last-child { color: #17233d; font-weight: 500; }
+
+    .copy {
+      padding-left: 8px;
+      color: #3b82f6;
+      cursor: pointer;
+      transition: color 0.2s;
+
+      &:hover {
+        color: #1e3a8a;
       }
     }
   }
+
+  p.content {
+    margin-left: 0;
+    margin-right: 0;
+    margin-bottom: 24px;
+    font-size: 15px;
+    line-height: 1.85;
+    color: #334155;
+  }
+
+  .sample {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-top: 20px;
+    margin-bottom: 28px;
+    width: 100%;
+
+    @media (max-width: 640px) {
+      grid-template-columns: 1fr;
+    }
+
+    &-input, &-output {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+
+      .title {
+        font-size: 1rem;
+        margin-bottom: 10px;
+        margin-top: 0;
+        color: #1e3a8a;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-bottom: 0;
+        border-bottom: none;
+      }
+    }
+
+    pre {
+      margin: 0;
+      background: #f8fafc;
+      border: 2px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 16px;
+      font-size: 14px;
+      line-height: 1.7;
+      max-height: 180px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #334155;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.05);
+    }
+  }
+}
+
+.self-test-section {
+  margin-top: 0;
+  margin-bottom: 0;
+
+  .self-test-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+
+    .self-test-label {
+      margin-bottom: 0;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #1e3a8a;
+    }
+  }
+
+  .self-test-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    width: 100%;
+    flex: 1 1 0;
+  }
+
+  .self-test-left,
+  .self-test-right {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .self-test-col-title {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #475569;
+    margin-bottom: 8px;
+    margin-top: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .self-test-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-weight: 400;
+
+    .meta-text {
+      font-size: 11px;
+      color: #64748b;
+    }
+  }
+
+  .self-test-textarea,
+  .self-test-pre {
+    width: 100%;
+    margin: 0;
+    padding: 8px;
+    background: #f8fafc;
+    border: 2px solid #e2e8f0;
+    border-radius: 10px;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #334155;
+    outline: none;
+    resize: none;
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    box-sizing: border-box;
+
+    &::placeholder {
+      color: #94a3b8;
+    }
+  }
+
+  .self-test-pre-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #94a3b8;
+  }
+
+  .self-test-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+
+  .self-test-tag-success {
+    background: #19be6b;
+    color: #fff;
+  }
+
+  .self-test-tag-error {
+    background: #ed4014;
+    color: #fff;
+  }
+}
+
+.submit-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 12px;
+
+  .submit-row-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
+.alert-row {
+  margin-top: 8px;
+}
+
+.status {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #515a6e;
 }
 
 .result-overlay {
@@ -1212,6 +1175,7 @@ export default {
   color: #999;
   cursor: pointer;
   transition: color 0.2s;
+
   &:hover { color: #333; }
 }
 
@@ -1219,16 +1183,27 @@ export default {
   width: 100%;
   border-collapse: collapse;
   margin-bottom: 20px;
+
   td {
     padding: 6px 0;
     font-size: 13px;
     border-bottom: 1px solid #f0f0f0;
   }
-  .meta-label { width: 80px; color: #808695; font-weight: 500; }
-  .meta-value { color: #17233d; }
+
+  .meta-label {
+    width: 80px;
+    color: #808695;
+    font-weight: 500;
+  }
+
+  .meta-value {
+    color: #17233d;
+  }
+
   .result-status {
     font-weight: 700;
     font-size: 15px;
+
     &.result-ac { color: #19be6b; }
     &.result-pa { color: #f90; }
     &.result-fail { color: #ed4014; }
@@ -1237,7 +1212,13 @@ export default {
 
 .compile-error-section {
   margin-top: 16px;
-  h4 { font-size: 14px; color: #ed4014; margin-bottom: 8px; }
+
+  h4 {
+    font-size: 14px;
+    color: #ed4014;
+    margin: 0 0 8px;
+  }
+
   pre {
     background: #fef0f0;
     border: 1px solid #fde2e2;
@@ -1255,29 +1236,60 @@ export default {
 
 .testcases-table-wrap {
   margin-top: 12px;
-  .testcases-title { font-size: 15px; font-weight: 600; color: #17233d; margin-bottom: 10px; }
+
+  .testcases-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #17233d;
+    margin: 0 0 10px;
+  }
 }
 
 .testcases-table {
   width: 100%;
   border-collapse: collapse;
+
   th, td {
     padding: 8px 10px;
     font-size: 13px;
     border: 1px solid #e8eaec;
     text-align: center;
   }
-  th { background: #f5f7fa; font-weight: 600; color: #515a6e; }
-  .tc-ac { background: #f0faf5; color: #19be6b; }
-  .tc-fail { background: #fef0f0; color: #ed4014; }
+
+  th {
+    background: #f5f7fa;
+    font-weight: 600;
+    color: #515a6e;
+  }
+
+  .tc-ac {
+    background: #f0faf5;
+    color: #19be6b;
+  }
+
+  .tc-fail {
+    background: #fef0f0;
+    color: #ed4014;
+  }
 }
 
 .failed-details-section {
   margin-top: 18px;
-  .failed-details-title { font-size: 15px; font-weight: 600; color: #ed4014; margin-bottom: 10px; }
+
+  .failed-details-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #ed4014;
+    margin: 0 0 10px;
+  }
+
   .failed-case {
     margin-bottom: 14px;
-    .failed-case-header { margin-bottom: 6px; }
+
+    .failed-case-header {
+      margin: 0 0 6px;
+    }
+
     .tc-badge-fail {
       font-size: 12px;
       background: #ed4014;
@@ -1286,163 +1298,35 @@ export default {
       border-radius: 10px;
     }
   }
+
   .failed-io {
-    display: flex;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 10px;
+
     .failed-io-block {
-      flex: 1;
       min-width: 0;
-      .io-label { font-size: 11px; color: #808695; display: block; margin-bottom: 3px; }
+
+      .io-label {
+        font-size: 11px;
+        color: #808695;
+        display: block;
+        margin-bottom: 4px;
+      }
+
       pre {
-        background: #f5f7fa;
-        border: 1px solid #e8eaec;
+        margin: 0;
+        background: #fafafa;
+        border: 1px solid #e8e8e8;
         border-radius: 4px;
-        padding: 8px 10px;
-        font-size: 12px;
+        padding: 8px;
+        font-size: 11px;
         line-height: 1.5;
+        max-height: 140px;
+        overflow: auto;
         white-space: pre-wrap;
         word-break: break-all;
-        max-height: 120px;
-        overflow-y: auto;
-      }
-    }
-  }
-}
-
-.flex-container {
-  &.horizontal-mode {
-    max-width: none;
-    width: 100%;
-    padding: 0;
-    background: #f5f7fa;
-    margin: 0;
-    position: fixed;
-    top: 80px;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    z-index: 20;
-
-    #problem-main {
-      margin-right: 0;
-      flex: 1 1 0%;
-      min-width: 0;
-      min-height: 0;
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      padding: 0 0 0 8px;
-
-      .layout-toggle-row {
-        flex-shrink: 0;
-      }
-
-      .problem-layout-wrapper {
-        flex: 1 1 0%;
-        min-height: 0;
-        width: 100%;
-      }
-
-      .problem-layout-wrapper.horizontal {
-        display: flex;
-        width: 100%;
-
-        .layout-left {
-          min-width: 0;
-          overflow-y: auto;
-          overflow-x: hidden;
-          height: 100%;
-        }
-
-        .layout-left > .ivu-card {
-          min-height: 100%;
-          min-width: 0;
-          margin-bottom: 0;
-          border-radius: 16px;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .layout-left :deep(.ivu-card-body){
-          flex: 1 1 0%;
-          min-height: 0;
-          overflow-y: auto;
-        }
-      }
-
-      .layout-right {
-        min-width: 0;
-        overflow-y: auto;
-        width: 100%;
-        padding-bottom: 54px;
-
-        .nav-bottom { margin-bottom: 16px; }
-        > .ivu-card { width: 100%; }
-        .ai-response-card { margin-top: 0 !important; margin-bottom: 0 !important; }
-        #submit-code > .ivu-card-body > div:first-child {
-          .CodeMirror { height: auto !important; }
-          .CodeMirror-scroll { max-height: none !important; max-width: none !important; }
-        }
-      }
-    }
-
-    .layout-toggle-row {
-      display: flex;
-      justify-content: flex-end;
-      margin-bottom: 12px;
-      padding: 4px;
-      background: #f1f5f9;
-      border-radius: 8px;
-      :deep(.ivu-radio-group-button .ivu-radio-wrapper){ padding: 2px 12px; }
-    }
-
-    .resize-handle {
-      width: 4px;
-      background: #e2e8f0;
-      cursor: col-resize;
-      flex-shrink: 0;
-      z-index: 10;
-      transition: background 0.2s;
-      &:hover { background: #1e3a8a; }
-    }
-
-    .resize-overlay {
-      position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
-      z-index: 9999;
-      cursor: col-resize;
-    }
-  }
-
-  &:not(.horizontal-mode) {
-    padding-top: 120px;
-    padding-bottom: 80px;
-
-    .layout-toggle-row {
-      display: flex;
-      justify-content: flex-end;
-      margin-bottom: 12px;
-      padding: 4px;
-      background: #f1f5f9;
-      border-radius: 8px;
-      :deep(.ivu-radio-group-button .ivu-radio-wrapper){ padding: 2px 12px; }
-    }
-
-    .problem-layout-wrapper {
-      &.horizontal {
-        display: flex;
-        gap: 0;
-        flex: 1 1 0%;
-        min-height: 0;
-        .layout-left { overflow-y: auto; overflow-x: hidden; }
-        .layout-right { overflow-y: auto; }
-      }
-      &.vertical {
-        .layout-left { width: 100%; }
-        .layout-right { width: 100%; }
+        color: #333;
       }
     }
   }
@@ -1450,72 +1334,317 @@ export default {
 </style>
 
 <style lang="less">
-#pieChart {
-  background: white;
-  border-radius: 16px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+/* ===== 沉浸式刷题：左侧推荐题目列表侧栏（竞赛侧栏样式） ===== */
+.problem-page-root .recommend-sidebar {
+  position: fixed;
+  left: 0;
+  top: 56px;
+  bottom: 0;
+  width: 220px;
+  z-index: 99;
+  background: #fff;
+  border-right: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  margin-bottom: 20px;
 
-  .ivu-card-body {
-    padding: 0 !important;
-  }
-
-  .header {
+  .sidebar-header {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 1.1rem;
+    padding: 14px;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 14px;
     font-weight: 600;
     color: #1e3a8a;
-    padding: 16px 20px;
-    border-bottom: 2px solid #f1f5f9;
-    position: relative;
+    flex-shrink: 0;
+    background: #fff;
 
-    .ivu-icon {
-      font-size: 20px;
-    }
-
-    #detail {
-      position: absolute;
-      right: 16px;
-      top: 50%;
-      transform: translateY(-50%);
+    .sidebar-count {
+      margin-left: auto;
+      font-size: 12px;
+      color: #94a3b8;
+      background: #f1f5f9;
+      padding: 2px 8px;
+      border-radius: 10px;
     }
   }
 
-  .echarts {
-    display: block;
-    height: 250px !important;
-    min-height: 250px !important;
-    width: 100% !important;
-    padding: 0;
-    overflow: hidden;
-  }
-}
+  .sidebar-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px 0;
 
-.problem-info-inline {
-  margin-top: 8px;
-
-  .info-inline-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
-
-    .info-inline-item {
-      font-size: 13px;
-      color: #475569;
-      padding: 2px 0;
-      display: inline-flex;
+    .sidebar-item {
+      display: flex;
       align-items: center;
-      gap: 4px;
-      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 14px;
+      cursor: pointer;
+      transition: all 0.15s;
+      font-size: 13px;
+      border-left: 3px solid transparent;
 
-      b {
-        color: #1e3a8a;
+      &:hover {
+        background: #f0f9ff;
+      }
+
+      &.active {
+        background: #e8f0fe;
+        border-left-color: #1e3a8a;
         font-weight: 600;
+      }
+
+      .sidebar-idx {
+        color: #94a3b8;
+        font-size: 12px;
+        font-weight: 600;
+        min-width: 20px;
+        flex-shrink: 0;
+        text-align: right;
+      }
+
+      &.active .sidebar-idx {
+        color: #1e3a8a;
+      }
+
+      .sidebar-ptitle {
+        color: #334155;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1;
+        min-width: 0;
+      }
+
+      &.active .sidebar-ptitle {
+        color: #1e3a8a;
+      }
+
+      .sidebar-solved-icon {
+        color: #19be6b;
+        flex-shrink: 0;
+        font-size: 15px;
       }
     }
   }
+
+  .sidebar-footer {
+    padding: 10px 12px;
+    border-top: 1px solid #f1f5f9;
+    flex-shrink: 0;
+    background: #fff;
+
+    .sidebar-nav-btns {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+
+      .ivu-btn {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+  }
+}
+
+/* 沉浸式刷题主区与左侧推荐侧栏共存：主区左移让出侧栏宽度 */
+.flex-container.full-width-layout.recommend-mode {
+  left: 220px;
+  right: 0;
+  width: auto !important;
+  z-index: 30;
+}
+
+/* ===== 2×2 四卡片网格（与题目页一致的样式体系） ===== */
+.problem-page-root .quad-grid {
+  display: grid;
+
+  .q-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .q-splitter {
+    background: transparent;
+    border-radius: 4px;
+    transition: background 0.15s;
+    z-index: 5;
+
+    &:hover {
+      background: rgba(30, 58, 138, 0.18);
+    }
+  }
+
+  .q-splitter-v {
+    cursor: col-resize;
+  }
+
+  .q-splitter-h {
+    cursor: row-resize;
+    height: 10px;
+    width: 100%;
+    flex-shrink: 0;
+  }
+
+  .q-card {
+    min-width: 0;
+    min-height: 0;
+    transition: none !important;
+  }
+
+  .q-card.ivu-card {
+    border-radius: 8px !important;
+    overflow: hidden;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.07);
+  }
+
+  .q-tl.ivu-card {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+
+    > .ivu-card-body {
+      flex: 1 1 0;
+      min-height: 0;
+      overflow-y: auto;
+    }
+  }
+
+  .q-tr.ivu-card {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+
+    > .ivu-card-body {
+      flex: 1 1 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .q-meta-grid {
+      flex-shrink: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 22px;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid #e8edf3;
+
+      .q-meta-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14px;
+        color: #475569;
+        flex-wrap: wrap;
+
+        b {
+          color: #1e3a8a;
+          font-weight: 600;
+        }
+      }
+    }
+
+    .cm-outer {
+      flex: 1 1 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      margin: 0 0 12px 0;
+    }
+
+    .cm-outer .codemirror-editor {
+      flex: 1 1 0;
+      min-height: 0;
+    }
+
+    .cm-outer .CodeMirror {
+      height: 100% !important;
+    }
+
+    .cm-outer .CodeMirror-scroll {
+      min-height: 0 !important;
+      max-height: none !important;
+    }
+
+    .submit-row,
+    .status,
+    .alert-row {
+      flex-shrink: 0;
+    }
+  }
+
+  .ai-response-card {
+    margin: 0 !important;
+    border-radius: 8px !important;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.07);
+
+    > .ivu-card-body {
+      flex: 1 1 0;
+      min-height: 0;
+      overflow-y: auto;
+    }
+  }
+
+  .q-br.ivu-card {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+
+    > .ivu-card-body {
+      flex: 1 1 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+
+    .self-test-section {
+      flex: 1 1 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      margin: 0;
+    }
+  }
+}
+
+/* 卡片内细滚动条 */
+.problem-page-root ::-webkit-scrollbar,
+.problem-page-root *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.problem-page-root ::-webkit-scrollbar-thumb,
+.problem-page-root *::-webkit-scrollbar-thumb {
+  background: #c4ccd8;
+  border-radius: 4px;
+}
+
+.problem-page-root ::-webkit-scrollbar-thumb:hover,
+.problem-page-root *::-webkit-scrollbar-thumb:hover {
+  background: #a9b4c6;
+}
+
+.problem-page-root ::-webkit-scrollbar-track,
+.problem-page-root *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 沉浸式刷题页为全屏固定布局，禁用页面级滚动条 */
+html:has(.problem-page-root .recommend-sidebar),
+body:has(.problem-page-root .recommend-sidebar) {
+  overflow: hidden;
 }
 </style>

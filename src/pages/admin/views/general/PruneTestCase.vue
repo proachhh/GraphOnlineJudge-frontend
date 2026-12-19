@@ -23,7 +23,7 @@
           fixed="right"
           width="200">
           <template #default="{row}">
-            <icon-btn name="Delete" icon="ios-trash" @click.native="deleteTestCase(row.id)"></icon-btn>
+            <icon-btn name="Delete" icon="ios-trash" @click="deleteTestCase(row.id)"></icon-btn>
           </template>
         </el-table-column>
       </el-table>

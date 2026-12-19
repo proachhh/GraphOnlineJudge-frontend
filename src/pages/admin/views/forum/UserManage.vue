@@ -5,7 +5,7 @@
         <el-row :gutter="20">
           <el-col :span="24">
             <el-input v-model="keyword" prefix-icon="el-icon-search"
-                      placeholder="搜索用户名" @keyup.enter.native="currentChange(1)">
+                      placeholder="搜索用户名" @keyup.enter="currentChange(1)">
             </el-input>
           </el-col>
         </el-row>
@@ -70,7 +70,7 @@
     </Panel>
 
     <!-- 禁言对话框 -->
-    <el-dialog :title="'禁言用户: ' + muteTarget.username" :visible.sync="showMuteDialog"
+    <el-dialog :title="'禁言用户: ' + muteTarget.username" v-model="showMuteDialog"
                :close-on-click-modal="false" width="480px">
       <el-form :model="muteForm" label-width="80px" label-position="left">
         <el-form-item label="禁言时长" required>
@@ -88,8 +88,8 @@
         </el-form-item>
       </el-form>
       <template #footer><span class="dialog-footer">
-        <cancel @click.native="showMuteDialog = false">取消</cancel>
-        <save @click.native="confirmMute" :loading="muting">确定禁言</save>
+        <cancel @click="showMuteDialog = false">取消</cancel>
+        <save @click="confirmMute" :loading="muting">确定禁言</save>
       </span></template>
     </el-dialog>
   </div>
