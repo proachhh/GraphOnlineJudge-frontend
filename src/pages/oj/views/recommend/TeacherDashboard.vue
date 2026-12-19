@@ -21,8 +21,12 @@
             <el-icon-document/>
             <span>题集管理</span>
           </div>
+          <div class="nav-item" :class="{ active: activeSection === 'bank' }" @click="switchSection('bank')">
+            <el-icon-collection/>
+            <span>试题库</span>
+          </div>
           <div class="nav-item" :class="{ active: activeSection === 'students' }" @click="switchSection('students')">
-            <el-icon-news/>
+            <el-icon-notebook/>
             <span>学生报告</span>
           </div>
           <div class="nav-item" :class="{ active: activeSection === 'check' }" @click="switchSection('check')">
@@ -49,7 +53,7 @@
             <!-- 汇总卡片 -->
             <div class="stat-cards" v-if="stats">
               <div class="stat-card sc-blue">
-                <el-icon-news/>
+                <el-icon-user/>
                 <div class="sc-body">
                   <span class="sc-num">{{ stats.summary.total_students }}</span>
                   <span class="sc-label">学生总数</span>
@@ -62,15 +66,8 @@
                   <span class="sc-label">题集数 / 已发布 {{ stats.summary.published_sets }}</span>
                 </div>
               </div>
-              <div class="stat-card sc-orange">
-                <el-icon-star-on/>
-                <div class="sc-body">
-                  <span class="sc-num">{{ stats.summary.total_boss }}</span>
-                  <span class="sc-label">Boss 挑战数</span>
-                </div>
-              </div>
               <div class="stat-card sc-green">
-                <el-icon-edit-outline/>
+                <el-icon-edit/>
                 <div class="sc-body">
                   <span class="sc-num">{{ stats.summary.total_submissions }}</span>
                   <span class="sc-label">总提交数 / 已评 {{ stats.summary.graded_submissions }}</span>
@@ -138,9 +135,8 @@
                 <h3 class="chart-title">近期提交</h3>
                 <el-table :data="stats.recent_submissions" size="small" empty-text="暂无数据">
                   <el-table-column prop="username" label="学生" width="110"></el-table-column>
-                  <el-table-column label="题目" min-width="140">
+                  <el-table-column label="题集" min-width="140">
                     <template #default="{row}">
-                      <el-tag size="mini" :type="row.type === 'boss' ? 'danger' : 'info'" effect="plain">{{ row.type === 'boss' ? 'Boss' : '题集' }}</el-tag>
                       <span class="recent-title">{{ row.title }}</span>
                     </template>
                   </el-table-column>
@@ -249,43 +245,54 @@
                   <el-checkbox v-model="setForm.show_score">允许学生查看得分</el-checkbox>
                   <el-checkbox v-model="setForm.show_ranking">允许学生查看排名</el-checkbox>
                 </el-form-item>
+                <el-form-item label="填空判分">
+                  <div class="fb-rule">
+                    <el-checkbox v-model="setForm.fill_blank_rule.per_blank">按空给分（不勾选则全部答对才得分）</el-checkbox>
+                    <el-checkbox v-model="setForm.fill_blank_rule.ignore_case">忽略大小写</el-checkbox>
+                    <el-select v-model="setForm.fill_blank_rule.space_mode" size="small" style="width:150px">
+                      <el-option label="忽略首尾空格" value="trim"></el-option>
+                      <el-option label="忽略所有空格" value="ignore"></el-option>
+                      <el-option label="严格比对空格" value="strict"></el-option>
+                    </el-select>
+                    <span class="form-hint">题集内填空题的默认规则，单题可以单独覆盖</span>
+                  </div>
+                </el-form-item>
 
                 <el-form-item label="题目">
                   <div class="questions-editor">
                     <div class="qe-toolbar">
                       <el-button type="primary" plain size="small" icon="el-icon-plus" @click="addQuestion(setForm.questions)">添加题目</el-button>
+                      <el-button type="success" plain size="small" icon="el-icon-collection" @click="bankPickerVisible = true">从试题库挑选</el-button>
                       <el-button type="warning" plain size="small" icon="el-icon-edit" @click="openAiDialog">AI 一键生成</el-button>
                     </div>
                     <div class="qe-item" v-for="(q, qi) in setForm.questions" :key="qi">
                       <div class="qe-head">
                         <span class="qe-num">第 {{ qi + 1 }} 题</span>
-                        <el-select v-model="q.question_type" size="mini" style="width:110px" @change="onQTypeChange(q)">
+                        <el-select v-model="q.question_type" size="mini" style="width:110px">
                           <el-option label="选择题" value="choice"></el-option>
+                          <el-option label="填空题" value="fill_blank"></el-option>
+                          <el-option label="代码题" value="code"></el-option>
                           <el-option label="简答题" value="short_answer"></el-option>
                         </el-select>
+                        <el-tag v-if="q.bank_question_id" size="mini" :type="isBankQuestionModified(q) ? 'info' : 'success'" effect="plain">
+                          {{ isBankQuestionModified(q) ? '已修改，保存后成为本题集独立题目' : '来自试题库' }}
+                        </el-tag>
                         <el-input-number v-model="q.score" :min="1" :max="100" size="mini" style="width:110px"></el-input-number>
                         <span class="qe-score-label">分值</span>
                         <el-button size="mini" type="danger" plain icon="el-icon-delete" circle @click="removeQuestion(setForm.questions, qi)" class="qe-del"></el-button>
                       </div>
-                      <el-input v-model="q.content" type="textarea" :rows="2" placeholder="题干内容" size="small" class="qe-input"></el-input>
-                      <!-- 选择题选项 -->
-                      <div v-if="q.question_type === 'choice'" class="qe-choices">
-                        <div class="qe-choice" v-for="(c, ci) in q.choices" :key="ci">
-                          <el-radio v-model="q.correct_answer" :label="c.key">{{ c.key }}</el-radio>
-                          <el-input v-model="c.text" placeholder="选项内容" size="mini" style="flex:1"></el-input>
-                          <el-button size="mini" type="danger" plain icon="el-icon-close" circle @click="q.choices.splice(ci, 1); refreshChoiceKeys(q)"></el-button>
-                        </div>
-                        <el-button size="mini" type="primary" plain icon="el-icon-plus" @click="addChoice(q)">添加选项</el-button>
-                      </div>
-                      <!-- 正确答案 (非选择题) -->
-                      <el-input v-if="q.question_type !== 'choice'" v-model="q.correct_answer" type="textarea" :rows="2" placeholder="参考答案" size="small" class="qe-input"></el-input>
-                      <el-input v-model="q.explanation" type="textarea" :rows="2" placeholder="解析 (可选)" size="small" class="qe-input"></el-input>
+                      <question-editor :question="q"></question-editor>
                     </div>
                   </div>
                 </el-form-item>
               </el-form>
             </div>
           </div>
+        </template>
+
+        <!-- ===== 试题库 ===== -->
+        <template v-else-if="section === 'bank'">
+          <question-bank-manager></question-bank-manager>
         </template>
 
         <!-- ===== 学生报告 ===== -->
@@ -369,6 +376,9 @@
       </main>
     </div>
 
+    <!-- ============ 从试题库挑选题目弹窗 ============ -->
+    <question-picker :visible="bankPickerVisible" @close="bankPickerVisible = false" @select="addBankQuestions"></question-picker>
+
     <!-- ============ AI 生成题目弹窗 ============ -->
     <el-dialog title="AI 一键生成题目" :visible.sync="aiDialogVisible" width="560px" :close-on-click-modal="false" custom-class="dash-dialog">
       <el-form :model="aiForm" label-width="90px" size="small">
@@ -382,6 +392,7 @@
             <el-form-item label="题型">
               <el-select v-model="aiForm.question_type" style="width:100%">
                 <el-option label="选择题" value="choice"></el-option>
+                <el-option label="填空题" value="fill_blank"></el-option>
                 <el-option label="简答题" value="short_answer"></el-option>
               </el-select>
             </el-form-item>
@@ -483,6 +494,9 @@ import ClassList from '../school/ClassList.vue'
 import ClassHome from '../school/ClassHome.vue'
 import ExamCreate from '../school/ExamCreate.vue'
 import ExamScore from '../school/ExamScore.vue'
+import QuestionEditor from '@oj/components/QuestionEditor.vue'
+import QuestionPicker from './QuestionPicker.vue'
+import QuestionBankManager from './QuestionBankManager.vue'
 
 export default {
   name: 'TeacherDashboard',
@@ -490,7 +504,10 @@ export default {
     ClassList,
     ClassHome,
     ExamCreate,
-    ExamScore
+    ExamScore,
+    QuestionEditor,
+    QuestionPicker,
+    QuestionBankManager
   },
   data () {
     return {
@@ -498,6 +515,7 @@ export default {
       section: 'stats',
       editingSet: false,
       topics: [],
+      bankPickerVisible: false,
       // 学情统计
       stats: null,
       statsLoading: false,
@@ -720,7 +738,15 @@ export default {
         .finally(() => { this.setsLoading = false })
     },
     emptySetForm () {
-      return { id: null, title: '', description: '', topic: '', difficulty: 'Mid', time_limit: 0, max_attempts: 0, show_score: true, show_ranking: true, questions: [] }
+      return {
+        id: null, title: '', description: '', topic: '', difficulty: 'Mid', time_limit: 0, max_attempts: 0,
+        show_score: true, show_ranking: true,
+        fill_blank_rule: this.defaultBlankRule(),
+        questions: []
+      }
+    },
+    defaultBlankRule () {
+      return { per_blank: true, ignore_case: false, space_mode: 'trim' }
     },
     emptyAiForm () {
       return { topic: '', difficulty: 'Mid', count: 5, question_type: 'choice' }
@@ -737,6 +763,7 @@ export default {
           max_attempts: row.max_attempts || 0,
           show_score: row.show_score !== false,
           show_ranking: row.show_ranking !== false,
+          fill_blank_rule: Object.assign(this.defaultBlankRule(), row.fill_blank_rule || {}),
           questions: (row.questions || []).map(q => this.normalizeQuestion(q))
         }
       } else {
@@ -762,7 +789,8 @@ export default {
         max_attempts: maxAtt > 0 ? maxAtt : null,
         show_score: !!this.setForm.show_score,
         show_ranking: !!this.setForm.show_ranking,
-        questions: this.setForm.questions.map(this.serializeQuestion)
+        fill_blank_rule: this.setForm.fill_blank_rule,
+        questions: this.setForm.questions.map(q => this.serializeQuestion(q))
       }
       const req = this.setForm.id
         ? api.updateExerciseSet(this.setForm.id, payload)
@@ -772,8 +800,10 @@ export default {
         this.editingSet = false
         this.setForm = this.emptySetForm()
         this.loadSets()
-      }).catch(() => { this.$message.error('保存失败') })
-        .finally(() => { this.setSaving = false })
+      }).catch((err) => {
+        const msg = (err && err.response && err.response.data && err.response.data.error) || '保存失败'
+        this.$message.error(msg)
+      }).finally(() => { this.setSaving = false })
     },
     deleteSet (row) {
       this.$confirm(`确定删除题集「${row.title}」吗？`, '提示', { type: 'warning' }).then(() => {
@@ -953,42 +983,51 @@ export default {
           { key: 'B', text: '' }
         ],
         correct_answer: '',
+        grading_rule: this.defaultBlankRule(),
+        rule_override: false,
         score: 5,
         explanation: '',
-        problem_id: null
+        problem_id: null,
+        bank_question_id: null
       })
     },
     removeQuestion (arr, idx) {
       arr.splice(idx, 1)
     },
-    onQTypeChange (q) {
-      if (q.question_type === 'choice' && (!q.choices || !q.choices.length)) {
-        q.choices = [{ key: 'A', text: '' }, { key: 'B', text: '' }]
-        q.correct_answer = ''
-      }
-      if (q.question_type !== 'choice') {
-        q.problem_id = q.question_type === 'code' ? (q.problem_id || null) : null
-      }
+    // 题目内容（题型、题干、选项、答案、解析）的快照，用来判断来自试题库的题目有没有被改动
+    bankSnapshot (q) {
+      return JSON.stringify([q.question_type, q.content || '', q.correct_answer || '',
+        (q.choices || []).map(c => [c.key, c.text]), q.explanation || ''])
     },
-    addChoice (q) {
-      if (!q.choices) q.choices = []
-      const keys = 'ABCDEFGHIJ'
-      q.choices.push({ key: keys[q.choices.length] || String(q.choices.length), text: '' })
+    isBankQuestionModified (q) {
+      return this.bankSnapshot(q) !== q.bank_snapshot
     },
-    refreshChoiceKeys (q) {
-      const keys = 'ABCDEFGHIJ'
-      q.choices.forEach((c, i) => { c.key = keys[i] || String(i) })
+    // 把试题库里选中的题目加到题集中
+    addBankQuestions (list) {
+      list.forEach(bq => {
+        // 试题库题目用 id 记录来源，保存时带上以便题集保持对试题库的引用
+        this.setForm.questions.push(this.normalizeQuestion(Object.assign({}, bq, { score: bq.default_score, bank_question_id: bq.id })))
+      })
+      this.$message.success(`已添加 ${list.length} 道题`)
     },
     normalizeQuestion (q) {
-      return {
+      const rule = q.grading_rule || {}
+      const form = {
         question_type: q.question_type || 'choice',
         content: q.content || '',
         choices: (q.choices || []).map(c => ({ key: c.key, text: c.text })),
-        correct_answer: q.correct_answer || '',
+        // 填空题的答案是数组（每个空一项），编辑时转成每行一个空
+        correct_answer: Array.isArray(q.correct_answer) ? q.correct_answer.join('\n') : (q.correct_answer || ''),
+        grading_rule: Object.assign(this.defaultBlankRule(), rule),
+        rule_override: Object.keys(rule).length > 0,
         score: q.score || 5,
         explanation: q.explanation || '',
-        problem_id: q.problem_id || q.problem || null
+        problem_id: q.problem_id || null,
+        problem: q.problem || null,
+        bank_question_id: q.bank_question_id || null
       }
+      form.bank_snapshot = this.bankSnapshot(form)
+      return form
     },
     serializeQuestion (q) {
       const out = {
@@ -1001,8 +1040,16 @@ export default {
       if (q.question_type === 'choice') {
         out.choices = (q.choices || []).filter(c => c.text && c.text.trim()).map(c => ({ key: c.key, text: c.text }))
       }
-      if (q.question_type === 'code' && q.problem_id) {
-        out.problem_id = q.problem_id
+      if (q.question_type === 'fill_blank') {
+        out.correct_answer = String(q.correct_answer || '').split('\n').map(s => s.trim()).filter(Boolean)
+        out.grading_rule = q.rule_override ? Object.assign({}, q.grading_rule) : {}
+      }
+      if (q.question_type === 'code') {
+        out.problem_id = q.problem_id || null
+      }
+      // 来自试题库且内容未被改动的题目保持引用；在题集里改过的题目保存后成为本题集的独立题目
+      if (q.bank_question_id && !this.isBankQuestionModified(q)) {
+        out.bank_question_id = q.bank_question_id
       }
       return out
     }
@@ -1165,18 +1212,14 @@ export default {
 .qe-num { font-size: 14px; font-weight: 600; color: #1e3a8a; min-width: 60px; }
 .qe-score-label { font-size: 12px; color: #909399; }
 .qe-del { margin-left: auto; }
-.qe-input { margin-bottom: 8px; }
-.qe-choices { margin-bottom: 8px; }
-.qe-choice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-.qe-choice :deep(.el-radio){ margin-right: 0; }
-.qe-row { margin-bottom: 8px; }
 
 .form-hint { font-size: 12px; color: #909399; margin-left: 8px; }
+.fb-rule {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
 .ai-loading {
   margin-top: 10px;
   padding: 12px;

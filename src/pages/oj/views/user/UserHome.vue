@@ -74,11 +74,6 @@
               <span>题集练习</span>
               <Icon type="ios-arrow-forward" class="link-arrow" />
             </div>
-            <div class="link-item" @click="$router.push('/boss-exam')">
-              <Icon type="ios-flame" class="link-icon" />
-              <span>Boss 挑战</span>
-              <Icon type="ios-arrow-forward" class="link-arrow" />
-            </div>
             <div class="link-item" @click="$router.push('/algorithm-viz')">
               <Icon type="ios-flask" class="link-icon" />
               <span>算法可视化</span>

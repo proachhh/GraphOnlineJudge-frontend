@@ -30,6 +30,19 @@
 
         <el-row :gutter="20">
           <el-col :span="24">
+            <el-form-item label="题目类型">
+              <el-radio-group v-model="problem.problem_type" @change="onProblemTypeChange">
+                <el-radio label="traditional">传统编程题</el-radio>
+                <el-radio label="function">函数题</el-radio>
+                <el-radio label="fill_blank">编程填空题</el-radio>
+              </el-radio-group>
+              <div class="problem-type-tip">{{ problemTypeTip }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="20">
+          <el-col :span="24">
             <el-form-item prop="description" :label="$t('m.Description')" required>
               <Simditor v-model="problem.description" ref="simDesc"></Simditor>
             </el-form-item>
@@ -109,7 +122,7 @@
                 popper-class="problem-tag-poper"
                 v-model="tagInput"
                 :trigger-on-focus="false"
-                @keyup.enter.native="addTag"
+                @keyup.enter="addTag"
                 @select="addTag"
                 :fetch-suggestions="querySearch">
               </el-autocomplete>
@@ -177,8 +190,26 @@
             <el-col :span="24" v-for="(v, k) in template" :key="'template'+k">
               <el-form-item>
                 <el-checkbox v-model="v.checked">{{ k }}</el-checkbox>
-                <div v-if="v.checked">
+                <el-tag v-if="v.checked && problem.problem_type === 'function'" size="mini" type="warning" class="fn-tag">函数题</el-tag>
+                <div v-if="v.checked && problem.problem_type === 'function'" class="fn-template">
+                  <div class="fn-part">
+                    <div class="fn-label">前置代码（学生只读）</div>
+                    <code-mirror v-model="v.prepend" :mode="v.mode"></code-mirror>
+                  </div>
+                  <div class="fn-part">
+                    <div class="fn-label">可编辑区（学生在此作答）</div>
+                    <code-mirror v-model="v.code" :mode="v.mode"></code-mirror>
+                  </div>
+                  <div class="fn-part">
+                    <div class="fn-label">后置代码（学生只读）</div>
+                    <code-mirror v-model="v.append" :mode="v.mode"></code-mirror>
+                  </div>
+                </div>
+                <div v-else-if="v.checked">
                   <code-mirror v-model="v.code" :mode="v.mode"></code-mirror>
+                  <div v-if="problem.problem_type === 'fill_blank'" class="fn-label">
+                    共 {{ blankCount(v.code) }} 个空（用 ___ 表示）
+                  </div>
                 </div>
               </el-form-item>
             </el-col>
@@ -187,7 +218,7 @@
 
         <el-form-item :label="$t('m.Special_Judge')" :error="error.spj">
           <el-col :span="24">
-            <el-checkbox v-model="problem.spj" @click.native.prevent="switchSpj()">{{$t('m.Use_Special_Judge')}}</el-checkbox>
+            <el-checkbox v-model="problem.spj" @click.prevent="switchSpj()">{{$t('m.Use_Special_Judge')}}</el-checkbox>
           </el-col>
         </el-form-item>
 
@@ -300,16 +331,16 @@
           <el-input :placeholder="$t('m.Source')" v-model="problem.source"></el-input>
         </el-form-item>
 
-        <save @click.native="submit()">Save</save>
+        <save @click="submit()">Save</save>
       </el-form>
     </Panel>
 
     <!-- 从 LOJ 导入对话框 -->
-    <el-dialog title="从 LOJ 导入题目" :visible.sync="scrapeDialogVisible" width="580px" :close-on-click-modal="false" @close="resetScrapeDialog">
+    <el-dialog title="从 LOJ 导入题目" v-model="scrapeDialogVisible" width="580px" :close-on-click-modal="false" @close="resetScrapeDialog">
       <div v-if="!scrapeMode || scrapeMode === 'input'">
         <el-form label-width="80px">
           <el-form-item label="题目编号">
-            <el-input v-model="scrapeUrl" placeholder="输入 LOJ 题目编号，如 5" @keyup.enter.native="doScrape">
+            <el-input v-model="scrapeUrl" placeholder="输入 LOJ 题目编号，如 5" @keyup.enter="doScrape">
               <template #append><el-button icon="el-icon-download" @click="doScrape" :loading="scrapeLoading">
                 获取
               </el-button></template>
@@ -430,6 +461,7 @@
         scrapeBrowserConsoleCmd: '',
         scrapeRawJson: '',
         template: {},
+        lastProblemType: 'traditional',
         title: '',
         spjMode: '',
         disableRuleType: false,
@@ -475,6 +507,7 @@
           test_case_id: '',
           test_case_score: [],
           rule_type: 'OI',
+          problem_type: 'traditional',
           hint: '',
           source: '',
           io_mode: {'io_mode': 'Standard IO', 'input': 'input.txt', 'output': 'output.txt'}
@@ -504,6 +537,8 @@
               data.spj_code = ''
             }
             data.spj_language = data.spj_language || 'C'
+            data.problem_type = data.problem_type || 'traditional'
+            this.lastProblemType = data.problem_type
             this.problem = data
             this.testCaseUploaded = true
           })
@@ -534,9 +569,10 @@
               if (item === 'C++') {
                 code = '#include <iostream>\nusing namespace std;\n\nint main() {\n\n  return 0;\n}'
               }
-              data[item] = {checked: item === 'C++', code: code, mode: langConfig.content_type}
+              data[item] = {checked: item === 'C++', code: code, prepend: '', append: '', mode: langConfig.content_type}
             } else {
-              data[item] = {checked: true, code: this.problem.template[item], mode: langConfig.content_type}
+              data[item] = Object.assign({checked: true, mode: langConfig.content_type},
+                                         this.parseTemplateParts(this.problem.template[item]))
             }
           } else {
             data[item] = this.template[item]
@@ -550,7 +586,56 @@
         }).content_type
       }
     },
+    computed: {
+      problemTypeTip () {
+        return {
+          traditional: '学生提交完整程序，由判题机判分。',
+          function: '学生只能修改"可编辑区"，前置代码和后置代码对学生只读，提交时自动拼接。',
+          fill_blank: '在代码模板中用 ___（三个下划线）标出空位，学生只填写空位内容，由判题机判分。只能启用一种语言，且必须上传测试点。'
+        }[this.problem.problem_type]
+      }
+    },
     methods: {
+      // 把带 PREPEND/TEMPLATE/APPEND 标记的模板拆成三段；没有标记时整段代码就是可编辑区
+      parseTemplateParts (code) {
+        const grab = (name) => {
+          const m = String(code || '').match(new RegExp(`//${name} BEGIN\\n([\\s\\S]*?)//${name} END`))
+          return m ? m[1].replace(/\n$/, '') : ''
+        }
+        if (!code || !/\/\/(PREPEND|TEMPLATE|APPEND) BEGIN/.test(code)) {
+          return {prepend: '', code: code || '', append: ''}
+        }
+        return {prepend: grab('PREPEND'), code: grab('TEMPLATE'), append: grab('APPEND')}
+      },
+      buildFunctionTemplate (prepend, code, append) {
+        const part = (text) => String(text || '').replace(/\n$/, '')
+        return `//PREPEND BEGIN\n${part(prepend)}\n//PREPEND END\n\n` +
+          `//TEMPLATE BEGIN\n${part(code)}\n//TEMPLATE END\n\n` +
+          `//APPEND BEGIN\n${part(append)}\n//APPEND END`
+      },
+      blankCount (code) {
+        const m = String(code || '').match(/_{3,}/g)
+        return m ? m.length : 0
+      },
+      onProblemTypeChange (type) {
+        for (const k of Object.keys(this.template)) {
+          const t = this.template[k]
+          if (type === 'function') {
+            Object.assign(t, this.parseTemplateParts(t.code))
+          } else if (this.lastProblemType === 'function') {
+            t.code = this.buildFunctionTemplate(t.prepend, t.code, t.append)
+          }
+        }
+        if (type === 'fill_blank') {
+          // 编程填空题固定一种语言：只保留第一种已启用的语言
+          const enabled = Object.keys(this.template).filter(k => this.template[k].checked)
+          const keep = enabled[0]
+          if (keep) {
+            this.problem.languages = [keep]
+          }
+        }
+        this.lastProblemType = type
+      },
       switchSpj () {
         if (this.testCaseUploaded) {
           this.$confirm('If you change problem judge method, you need to re-upload test cases', 'Warning', {
@@ -733,11 +818,33 @@
             }
           }
         }
+        if (this.problem.problem_type === 'fill_blank') {
+          const enabled = Object.keys(this.template).filter(k => this.template[k].checked)
+          if (this.problem.languages.length !== 1 || enabled.length !== 1 || enabled[0] !== this.problem.languages[0]) {
+            this.$error('编程填空题必须且只能启用一种语言')
+            return
+          }
+          if (!this.blankCount(this.template[enabled[0]].code)) {
+            this.$error('编程填空题的代码模板中需要有空（用 ___ 表示）')
+            return
+          }
+        }
+        if (this.problem.problem_type === 'function') {
+          for (let lang of this.problem.languages) {
+            if (!this.template[lang] || !this.template[lang].checked || !String(this.template[lang].code || '').trim()) {
+              this.$error(`函数题的 ${lang} 模板必须填写可编辑区`)
+              return
+            }
+          }
+        }
         this.problem.languages = this.problem.languages.sort()
         this.problem.template = {}
         for (let k in this.template) {
           if (this.template[k].checked) {
-            this.problem.template[k] = this.template[k].code
+            const t = this.template[k]
+            this.problem.template[k] = this.problem.problem_type === 'function'
+              ? this.buildFunctionTemplate(t.prepend, t.code, t.append)
+              : t.code
           }
         }
         let funcName = {
@@ -931,6 +1038,43 @@
   .problem {
     .difficulty-select {
       width: 120px;
+    }
+    .problem-type-tip {
+      font-size: 12px;
+      color: #909399;
+      line-height: 1.6;
+      margin-top: 4px;
+    }
+    .fn-tag {
+      margin-left: 8px;
+    }
+    .fn-template {
+      // el-form-item 的内容区是 flex 容器，需要占满整行
+      flex: 1 1 100%;
+      margin-top: 8px;
+      padding: 10px 12px;
+      border: 1px solid #ebeef5;
+      border-radius: 6px;
+      background: #fafafa;
+      // 三段代码框不需要单个编辑器那么高
+      :deep(.CodeMirror-scroll) {
+        min-height: 110px;
+      }
+    }
+    // 单个代码框同样占满整行
+    .el-form-item__content > .codemirror-editor {
+      flex: 1 1 100%;
+    }
+    .fn-part {
+      margin-bottom: 10px;
+      &:last-child {
+        margin-bottom: 0;
+      }
+    }
+    .fn-label {
+      font-size: 12px;
+      color: #606266;
+      margin: 6px 0;
     }
     .spj-radio {
       margin-left: 10px;

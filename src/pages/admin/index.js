@@ -18,6 +18,7 @@ import Panel from './components/Panel.vue'
 import IconBtn from './components/btn/IconBtn.vue'
 import Save from './components/btn/Save.vue'
 import Cancel from './components/btn/Cancel.vue'
+import Codemirror from '@/components/Codemirror.vue'
 import './style.less'
 
 // @vue/compat 全局 MODE 2 下，原生 Vue 3 的 element-plus 需要组件级 MODE 3
@@ -43,6 +44,8 @@ app.component(IconBtn.name, IconBtn)
 app.component(Panel.name, Panel)
 app.component(Save.name, Save)
 app.component(Cancel.name, Cancel)
+// 后台的代码编辑框（components/CodeMirror.vue）依赖全局注册的 codemirror
+app.component('codemirror', Codemirror)
 
 // Vue 3 移除了模板 filter 管道语法，模板中统一改为 $filters.xxx(value) 调用
 app.config.globalProperties.$filters = filters

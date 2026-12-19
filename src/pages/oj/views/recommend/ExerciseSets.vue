@@ -161,10 +161,6 @@
               <el-icon-magic-stick/>
               <span>{{ $t('m.ES_Ql_Immersion') }}</span>
             </div>
-            <div class="ql-item" @click="$router.push('/boss-exam')">
-              <el-icon-trophy/>
-              <span>{{ $t('m.ES_Ql_Boss') }}</span>
-            </div>
             <div class="ql-item" @click="$router.push('/algorithm-viz')">
               <el-icon-discover/>
               <span>{{ $t('m.ES_Ql_Viz') }}</span>

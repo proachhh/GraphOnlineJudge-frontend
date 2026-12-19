@@ -267,19 +267,6 @@ export default [
     meta: { requiresAuth: true, title: '试题练习' },
     component: () => import('@/pages/oj/views/recommend/ExerciseDetail.vue')
   },
-  // boss exams
-  {
-    path: '/boss-exam',
-    name: 'boss-exam-list',
-    meta: { requiresAuth: true, title: 'Boss 挑战' },
-    component: () => import('@/pages/oj/views/recommend/BossExams.vue')
-  },
-  {
-    path: '/boss-exam/:id',
-    name: 'boss-exam-detail',
-    meta: { requiresAuth: true, title: 'Boss 战' },
-    component: () => import('@/pages/oj/views/recommend/BossExamDetail.vue')
-  },
   // teacher dashboard
   {
     path: '/teacher',

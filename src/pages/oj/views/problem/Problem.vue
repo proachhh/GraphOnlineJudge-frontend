@@ -116,17 +116,25 @@
               <span class="q-meta-item"><b>{{$t('m.Created')}}</b>{{ problem.created_by && problem.created_by.username || '—' }}</span>
               <span v-if="problem.difficulty" class="q-meta-item"><b>{{$t('m.Level')}}</b>{{$t('m.' + problem.difficulty)}}</span>
               <span v-if="problem.total_score" class="q-meta-item"><b>{{$t('m.Score')}}</b>{{problem.total_score}}</span>
+              <span v-if="problemTypeName" class="q-meta-item"><b>{{$t('m.Type')}}</b>{{ problemTypeName }}</span>
               <span class="q-meta-item q-meta-tags"><b>{{$t('m.Tags')}}</b>
                 <Tag v-for="tag in problem.tags" :key="tag" size="small">{{ tagDisplayName(tag) }}</Tag>
               </span>
             </div>
-        <CodeMirror ref="codeMirror" :value.sync="code"
-                    :languages="problem.languages"
-                    :language="language"
-                    :theme="theme"
-                    @resetCode="onResetToTemplate"
-                    @changeTheme="onChangeTheme"
-                    @changeLang="onChangeLang"></CodeMirror>
+        <!-- 编程填空题：只在空位处填写，不提供自由编辑的代码框 -->
+        <fill-blank-worksheet v-if="isFillBlank" :template="fillBlankTemplate" :blanks="blanks"
+                              @update:blanks="blanks = $event"></fill-blank-worksheet>
+        <template v-else>
+          <pre v-if="readonlyParts.prepend" class="fn-readonly"><code>{{ readonlyParts.prepend }}</code></pre>
+          <CodeMirror ref="codeMirror" :value.sync="code"
+                      :languages="problem.languages"
+                      :language="language"
+                      :theme="theme"
+                      @resetCode="onResetToTemplate"
+                      @changeTheme="onChangeTheme"
+                      @changeLang="onChangeLang"></CodeMirror>
+          <pre v-if="readonlyParts.append" class="fn-readonly fn-readonly-append"><code>{{ readonlyParts.append }}</code></pre>
+        </template>
 
         <div class="submit-row">
           <div class="submit-row-left">
@@ -301,6 +309,7 @@ import {mapGetters, mapActions} from 'vuex'
   import {types} from '../../../../store'
   import CodeMirror from '@oj/components/CodeMirror.vue'
   import AICard from '@oj/components/AICard.vue'
+  import FillBlankWorksheet from '@oj/components/FillBlankWorksheet.vue'
   import CodeVizModal from '@oj/views/code/CodeVizModal.vue'
   import storage from '@/utils/storage'
   import {FormMixin} from '@oj/components/mixins'
@@ -314,6 +323,7 @@ import {mapGetters, mapActions} from 'vuex'
     components: {
       CodeMirror,
       AICard,
+      FillBlankWorksheet,
       CodeVizModal
     },
     mixins: [FormMixin],
@@ -337,6 +347,7 @@ import {mapGetters, mapActions} from 'vuex'
         resultVisible: false,
         submissionDetail: { statistic_info: {}, info: {} },
         code: '',
+        blanks: [],
         language: 'C++',
         theme: 'solarized',
         submissionId: '',
@@ -522,6 +533,12 @@ import {mapGetters, mapActions} from 'vuex'
             this.selfTestInput = problem.samples[0].input
           }
 
+          if (problem.problem_type === 'fill_blank') {
+            // 编程填空题以空位内容为准，不使用本地缓存的代码
+            this.language = problem.languages[0]
+            this.initBlanks()
+            return
+          }
           // 在beforeRouteEnter中修改了, 说明本地有code，无需加载template
           if (this.code !== '') {
             return
@@ -560,6 +577,14 @@ import {mapGetters, mapActions} from 'vuex'
       },
       handleRoute (route) {
         this.$router.push(route)
+      },
+      initBlanks () {
+        const count = (this.fillBlankTemplate.match(/_{3,}/g) || []).length
+        this.blanks = Array.from({ length: count }, () => '')
+      },
+      assembleCode () {
+        const pieces = this.fillBlankTemplate.split(/_{3,}/)
+        return pieces.map((piece, i) => (i === 0 ? '' : (this.blanks[i - 1] || '')) + piece).join('')
       },
       goVisualizer () {
         if (!this.code || !this.code.trim()) {
@@ -630,19 +655,28 @@ import {mapGetters, mapActions} from 'vuex'
         this.refreshStatus = setTimeout(checkStatus, 2000)
       },
       submitCode () {
-        if (this.code.trim() === '') {
-          this.$error(this.$i18n.t('m.Code_can_not_be_empty'))
-          return
+        let data = {
+          problem_id: this.problem.id,
+          language: this.language,
+          contest_id: this.contestID
+        }
+        if (this.isFillBlank) {
+          // 编程填空题只提交空位内容，完整代码由服务端拼接
+          if (!this.blanks.some(b => b && b.trim())) {
+            this.$error('请至少填写一个空位')
+            return
+          }
+          data.blanks = this.blanks.map(b => String(b || '').trim())
+        } else {
+          if (this.code.trim() === '') {
+            this.$error(this.$i18n.t('m.Code_can_not_be_empty'))
+            return
+          }
+          data.code = this.code
         }
         this.submissionId = ''
         this.result = {result: 9}
         this.submitting = true
-        let data = {
-          problem_id: this.problem.id,
-          language: this.language,
-          code: this.code,
-          contest_id: this.contestID
-        }
         if (this.captchaRequired) {
           data.captcha = this.captchaCode
         }
@@ -834,6 +868,12 @@ import {mapGetters, mapActions} from 'vuex'
       contest () {
         return this.$store.state.contest.contest
       },
+      isFillBlank () {
+        return this.problem.problem_type === 'fill_blank'
+      },
+      problemTypeName () {
+        return {function: '函数题', fill_blank: '编程填空题'}[this.problem.problem_type]
+      },
       contestEnded () {
         return this.contestStatus === CONTEST_STATUS.ENDED
       },
@@ -902,6 +942,14 @@ import {mapGetters, mapActions} from 'vuex'
       failedDetails () {
         return this.submissionDetail.failed_testcase_details || []
       },
+      // 编程填空题带空位的代码模板
+      fillBlankTemplate () {
+        return (this.problem.template && this.problem.template[this.language]) || ''
+      },
+      // 函数题的前置/后置代码，学生只读
+      readonlyParts () {
+        return (this.problem.template_parts && this.problem.template_parts[this.language]) || {}
+      },
       isOIProblem () {
         return this.problem.rule_type === 'OI'
       }
@@ -930,6 +978,10 @@ import {mapGetters, mapActions} from 'vuex'
     watch: {
       '$route' () {
         this.init()
+      },
+      // 自测运行、可视化等功能需要完整代码，这里在浏览器端按模板拼出
+      blanks () {
+        this.code = this.assembleCode()
       }
     },
     updated () {
@@ -941,6 +993,26 @@ import {mapGetters, mapActions} from 'vuex'
 </script>
 
 <style lang="less" scoped>
+  // 函数题只读的前置/后置代码
+  .fn-readonly {
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    background: #f8f8f9;
+    border: 1px dashed #dcdee2;
+    border-radius: 4px;
+    max-height: 220px;
+    overflow: auto;
+    code {
+      font-family: Consolas, Monaco, 'Courier New', monospace;
+      font-size: 13px;
+      color: #515a6e;
+      background: transparent;
+      padding: 0;
+    }
+  }
+  .fn-readonly-append {
+    margin: 10px 0 0;
+  }
   .card-title {
     margin-left: 8px;
   }

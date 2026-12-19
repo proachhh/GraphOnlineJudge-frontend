@@ -19,11 +19,34 @@ const faIcons = ['arrow-down', 'ban', 'bar-chart', 'bars', 'book', 'bookmark', '
   'paper-plane', 'plus', 'question-circle', 'random', 'server', 'sitemap', 'stethoscope',
   'trash', 'trophy', 'undo', 'unlock', 'upload', 'user', 'users']
 
+// 旧 Element UI 2 的字体图标名 → Element Plus 图标名（旧代码里的 <el-icon-time/>、
+// icon="el-icon-upload2" 等在 Element Plus 图标库中没有同名图标，不映射会渲染为空）
+const legacyIcons = {
+  time: 'Clock',
+  question: 'QuestionFilled',
+  upload2: 'Upload',
+  success: 'CircleCheck',
+  error: 'CircleClose',
+  info: 'InfoFilled',
+  'warning-outline': 'WarnTriangleFilled',
+  's-grid': 'Grid',
+  's-platform': 'Platform',
+  'user-solid': 'UserFilled',
+  discover: 'Compass',
+  'star-on': 'StarFilled',
+  'edit-outline': 'EditPen'
+}
+
 function faIconComponent (faName) {
   return defineComponent({
     name: 'ElIconFa' + faName.replace(/(^|-)([a-z])/g, (m, p, c) => c.toUpperCase()),
+    emits: ['click'],
     render () {
-      return h('i', {class: 'fa fa-' + faName})
+      // compat 模式下组件事件监听不会自动透传到根元素，显式转发 click
+      return h('i', {
+        class: 'fa fa-' + faName,
+        onClick: (e) => this.$emit('click', e)
+      })
     }
   })
 }
@@ -51,6 +74,9 @@ export default {
     }
     for (const fa of faIcons) {
       app.component('el-icon-fa-' + fa, faIconComponent(fa))
+    }
+    for (const [legacy, name] of Object.entries(legacyIcons)) {
+      app.component('el-icon-' + legacy, wrappedIcon(ElementPlusIconsVue[name]))
     }
   }
 }

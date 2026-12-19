@@ -34,7 +34,15 @@
           <el-tag size="mini" :type="qTypeTag(q.question_type)">{{ qTypeText(q.question_type) }}</el-tag>
           <span class="q-score">{{ q.score }} 分</span>
         </div>
-        <div class="q-content">{{ q.content }}</div>
+        <!-- 填空题：题干中的 ___ 渲染成输入框 -->
+        <div v-if="q.question_type === 'fill_blank'" class="q-content fill-blank-content">
+          <template v-for="(seg, si) in blankSegments(q)" :key="si">
+            <span v-if="seg.text !== undefined" class="fb-text">{{ seg.text }}</span>
+            <el-input v-else v-model="answers[q.id][seg.index]" size="small" class="fb-input"
+                      :disabled="phase !== 'answering'"></el-input>
+          </template>
+        </div>
+        <div v-else class="q-content">{{ q.content }}</div>
 
         <!-- 选择题 -->
         <div v-if="q.question_type === 'choice'" class="q-body">
@@ -45,17 +53,50 @@
           </el-radio-group>
         </div>
 
-        <!-- 代码题 -->
-        <div v-else-if="q.question_type === 'code'" class="q-body">
-          <div class="problem-link" v-if="q.problem" @click="goProblem(q.problem)">
-            <el-icon-link/> 关联题目：{{ q.problem.title || '#' + q.problem._id }}
+        <!-- 代码题：关联题库中的编程题，由判题机判分 -->
+        <div v-else-if="q.question_type === 'code' && q.problem_detail" class="q-body">
+          <div class="problem-link" @click="goProblem(q.problem)">
+            <el-icon-link/> {{ q.problem.title || '#' + q.problem._id }}
           </div>
+          <div class="problem-desc markdown-body" v-html="q.problem_detail.description"></div>
+          <div class="problem-samples" v-if="q.problem_detail.samples && q.problem_detail.samples.length">
+            <div class="sample" v-for="(s, si) in q.problem_detail.samples" :key="si">
+              <div class="sample-block">
+                <div class="sample-label">输入</div>
+                <pre>{{ s.input }}</pre>
+              </div>
+              <div class="sample-block">
+                <div class="sample-label">输出</div>
+                <pre>{{ s.output }}</pre>
+              </div>
+            </div>
+          </div>
+          <div class="problem-limit">
+            时间限制 {{ q.problem_detail.time_limit }} ms，内存限制 {{ q.problem_detail.memory_limit }} MB
+          </div>
+          <div class="code-toolbar" v-if="q.problem_detail.languages.length > 1">
+            <span class="code-toolbar-label">语言</span>
+            <el-select v-model="codeLangs[q.id]" size="mini" style="width:130px">
+              <el-option v-for="l in q.problem_detail.languages" :key="l" :label="l" :value="l"></el-option>
+            </el-select>
+          </div>
+          <pre v-if="readonlyParts(q).prepend" class="fn-readonly"><code>{{ readonlyParts(q).prepend }}</code></pre>
+          <fill-blank-worksheet v-if="isFillBlankCode(q)" :template="q.problem_detail.template[codeLangs[q.id]]"
+                                :blanks="answers[q.id]" :disabled="phase !== 'answering'"
+                                @update:blanks="answers[q.id] = $event"></fill-blank-worksheet>
+          <CodeMirror v-else :value.sync="answers[q.id]" :languages="q.problem_detail.languages"
+                      :language="codeLangs[q.id]" @changeLang="codeLangs[q.id] = $event"></CodeMirror>
+          <pre v-if="readonlyParts(q).append" class="fn-readonly fn-readonly-append"><code>{{ readonlyParts(q).append }}</code></pre>
+        </div>
+
+        <!-- 没有关联题目的旧代码题：直接填写代码，由 AI 批改 -->
+        <div v-else-if="q.question_type === 'code'" class="q-body">
           <el-input type="textarea" v-model="answers[q.id]" :rows="8" placeholder="在此输入代码..."
             :disabled="phase !== 'answering'"></el-input>
         </div>
 
         <!-- 简答题 -->
-        <div v-else class="q-body">
+        <div v-else-if="q.question_type === 'short_answer'" class="q-body">
           <el-input type="textarea" v-model="answers[q.id]" :rows="5" placeholder="在此输入答案..."
             :disabled="phase !== 'answering'"></el-input>
         </div>
@@ -73,18 +114,19 @@
         <div class="result-score" v-if="showScore">
           <span class="score-label">当前得分</span>
           <span class="score-num">{{ currentScore }}</span>
-          <span class="score-status" v-if="phase === 'submitted' && pendingAiGrading">部分题目等待 AI 批改</span>
+          <span class="score-status judging" v-if="pendingJudge">代码题判题中...</span>
+          <span class="score-status" v-else-if="phase === 'submitted' && pendingAiGrading">部分题目等待 AI 批改</span>
           <span class="score-status grading" v-if="phase === 'grading'">AI 批改中...</span>
         </div>
         <div class="result-score" v-else>
-          <span class="score-label">已提交{{ pendingAiGrading ? '，部分题目等待 AI 批改' : '' }}</span>
+          <span class="score-label">已提交{{ pendingJudge ? '，代码题判题中' : (pendingAiGrading ? '，部分题目等待 AI 批改' : '') }}</span>
           <span class="score-status grading" v-if="phase === 'grading'">AI 批改中...</span>
         </div>
-        <el-button type="warning" size="medium" v-if="phase === 'submitted' && pendingAiGrading"
+        <el-button type="warning" size="medium" v-if="phase === 'submitted' && !pendingJudge && pendingAiGrading"
                    @click="startGradingStream" :loading="grading">
           <el-icon-magic-stick/> 开始 AI 批改
         </el-button>
-        <el-button type="success" size="medium" v-if="phase === 'submitted' && !pendingAiGrading"
+        <el-button type="success" size="medium" v-if="phase === 'submitted' && !pendingJudge && !pendingAiGrading"
                    @click="loadReport">查看报告</el-button>
       </div>
 
@@ -116,13 +158,48 @@
         <div class="q-header">
           <span class="q-num">第 {{ idx + 1 }} 题</span>
           <el-tag size="mini" :type="qTypeTag(q.question_type)">{{ qTypeText(q.question_type) }}</el-tag>
-          <span class="q-score" v-if="report.show_score !== false">{{ q.score != null ? q.score : '-' }} / {{ q.max_score || q.score || '-' }} 分</span>
-          <el-tag size="mini" :type="isCorrect(q) ? 'success' : 'danger'" v-if="q.is_correct != null">
-            {{ isCorrect(q) ? '正确' : '错误' }}
+          <span class="q-score" v-if="report.show_score !== false">{{ q.answer_score || 0 }} / {{ q.score }} 分</span>
+          <el-tag size="mini" :type="resultTagType(q)" v-if="q.is_correct != null">
+            {{ resultTagText(q) }}
           </el-tag>
         </div>
-        <div class="q-content">{{ q.content }}</div>
-        <div class="report-answers">
+        <div class="q-content" v-if="q.question_type !== 'fill_blank'">{{ q.content }}</div>
+        <div class="q-content fill-blank-content" v-else>
+          <template v-for="(seg, si) in blankSegments(q)" :key="si">
+            <span v-if="seg.text !== undefined" class="fb-text">{{ seg.text }}</span>
+            <span v-else class="fb-report" :class="{ ok: q.blank_detail && q.blank_detail[seg.index] && q.blank_detail[seg.index].correct }">
+              {{ (q.answer && q.answer[seg.index]) || '未填写' }}
+            </span>
+          </template>
+        </div>
+        <!-- 填空题：每空的对错与参考答案 -->
+        <div class="report-answers" v-if="q.question_type === 'fill_blank'">
+          <div class="ra-row" v-for="(d, bi) in (q.blank_detail || [])" :key="bi">
+            <span class="ra-label">第 {{ bi + 1 }} 空：</span>
+            <span class="ra-value" :class="{ correct: d.correct, wrong: !d.correct }">{{ (q.answer && q.answer[bi]) || '未填写' }}</span>
+            <el-tag size="mini" :type="d.correct ? 'success' : 'danger'">{{ d.correct ? '正确' : '错误' }}</el-tag>
+            <span class="ra-value correct" v-if="!d.correct">参考答案：{{ blankRef(q.correct_answer, bi) }}</span>
+          </div>
+        </div>
+        <!-- 代码题（判题机判分）：判题结果与提交的代码 -->
+        <div class="judge-result" v-if="q.question_type === 'code' && q.judge_detail">
+          <div class="ra-row" v-if="q.judge_pending">
+            <el-tag size="mini" type="warning">判题中...</el-tag>
+          </div>
+          <template v-else>
+            <div class="ra-row">
+              <span class="ra-label">判题结果：</span>
+              <el-tag size="mini" :type="judgeTagType(q.judge_detail.judge_result)">{{ judgeStatusText(q.judge_detail.judge_result) }}</el-tag>
+              <span class="judge-meta" v-if="q.judge_detail.time_cost != null">
+                用时 {{ q.judge_detail.time_cost }} ms，内存 {{ q.judge_detail.memory_cost }} KB
+              </span>
+            </div>
+            <pre class="judge-error" v-if="q.judge_detail.err_info">{{ q.judge_detail.err_info }}</pre>
+          </template>
+          <div class="ra-row"><span class="ra-label">{{ isFillBlankCode(q) ? '填写的空位：' : '我的代码：' }}</span></div>
+          <pre class="code-answer">{{ formatCodeAnswer(q) }}</pre>
+        </div>
+        <div class="report-answers" v-else-if="q.question_type !== 'fill_blank'">
           <div class="ra-row">
             <span class="ra-label">你的答案：</span>
             <span class="ra-value" :class="{ wrong: !isCorrect(q) }">{{ formatAnswer(q.answer, q) || '未作答' }}</span>
@@ -191,9 +268,30 @@
 
 <script>
 import api from '@oj/api'
+import CodeMirror from '@oj/components/CodeMirror.vue'
+import FillBlankWorksheet from '@oj/components/FillBlankWorksheet.vue'
+
+// 判题机返回的结果码 → [显示文字, 标签类型]
+const JUDGE_RESULT_TEXT = {
+  '-2': ['编译错误', 'danger'],
+  '-1': ['答案错误', 'danger'],
+  '0': ['通过', 'success'],
+  '1': ['时间超限', 'danger'],
+  '2': ['超出输出限制', 'danger'],
+  '3': ['内存超限', 'danger'],
+  '4': ['运行错误', 'danger'],
+  '5': ['系统错误', 'info'],
+  '6': ['等待中', 'warning'],
+  '7': ['判题中', 'warning'],
+  '8': ['部分通过', 'warning']
+}
 
 export default {
   name: 'ExerciseDetail',
+  components: {
+    CodeMirror,
+    FillBlankWorksheet
+  },
   data () {
     return {
       loading: false,
@@ -203,9 +301,13 @@ export default {
       set: {},
       questions: [],
       answers: {},
+      // 代码题选择的语言，按题目 id 保存
+      codeLangs: {},
       submissionId: null,
       currentScore: 0,
       pendingAiGrading: false,
+      // 是否有代码题还在等待判题机
+      pendingJudge: false,
       streamingText: '',
       report: null,
       // timer
@@ -223,6 +325,7 @@ export default {
     answeredCount () {
       return this.questions.filter(q => {
         const a = this.answers[q.id]
+        if (Array.isArray(a)) return a.some(x => x && x.trim())
         return a !== undefined && a !== null && a !== ''
       }).length
     },
@@ -250,6 +353,7 @@ export default {
   },
   beforeUnmount () {
     this.clearTimer()
+    this.clearJudgePoll()
   },
   methods: {
     loadDetail () {
@@ -259,6 +363,20 @@ export default {
         const d = res.data.data || res.data
         this.set = d
         this.questions = (d.questions || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0))
+        this.questions.forEach(q => {
+          if (q.question_type === 'fill_blank') {
+            // 填空题的答案用数组保存，每个空一项
+            this.answers[q.id] = this.blankSegments(q).filter(s => s.index !== undefined).map(() => '')
+          }
+          if (q.question_type === 'code' && q.problem_detail) {
+            // 代码题：默认使用第一种语言；编程填空题的答案同样是空位数组
+            const lang = q.problem_detail.languages[0]
+            this.codeLangs[q.id] = lang
+            this.answers[q.id] = this.isFillBlankCode(q)
+              ? Array.from({ length: (String(q.problem_detail.template[lang] || '').match(/_{3,}/g) || []).length }, () => '')
+              : (q.problem_detail.template[lang] || '')
+          }
+        })
         this.phase = 'answering'
         // 调用 start 创建/获取作答记录，并校验 max_attempts 和限时
         return api.startExercise(id).then(sr => {
@@ -306,29 +424,73 @@ export default {
       }).catch(() => {})
     },
     doSubmit () {
+      const answers = this.questions.map(q => {
+        const item = { question_id: q.id, answer: this.answers[q.id] != null ? this.answers[q.id] : '' }
+        if (q.question_type === 'code' && q.problem_detail) {
+          item.language = this.codeLangs[q.id]
+          if (!this.isFillBlankCode(q)) {
+            item.answer = String(item.answer).trim()
+          }
+        }
+        return item
+      })
+      const emptyCode = this.questions.findIndex(q => q.question_type === 'code' && q.problem_detail && !this.isFillBlankCode(q) && !answers.find(a => a.question_id === q.id).answer)
+      if (emptyCode >= 0) {
+        this.$message.warning(`第 ${emptyCode + 1} 题的代码不能为空`)
+        return
+      }
       this.submitting = true
       this.clearTimer()
       const id = this.$route.params.id
-      const answers = this.questions.map(q => ({
-        question_id: q.id,
-        answer: this.answers[q.id] != null ? this.answers[q.id] : ''
-      }))
       api.submitExercise(id, { answers }).then(res => {
         const d = res.data.data || res.data
         this.submissionId = d.submission_id
         this.currentScore = d.total_score || 0
         this.pendingAiGrading = !!d.pending_ai_grading
+        this.pendingJudge = !!d.pending_judge
         this.phase = 'submitted'
         this.$message.success('提交成功')
-        if (this.pendingAiGrading) {
+        if (this.pendingJudge) {
+          // 等待判题机返回结果，判完后再决定是否需要 AI 批改
+          this.pollJudge()
+        } else if (this.pendingAiGrading) {
           // 自动开始 AI 批改
           this.$nextTick(() => this.startGradingStream())
         } else {
           this.loadReport()
         }
-      }).catch(() => {
-        this.$message.error('提交失败')
+      }).catch((err) => {
+        const msg = (err && err.response && err.response.data && err.response.data.error) || '提交失败'
+        this.$message.error(msg)
       }).finally(() => { this.submitting = false })
+    },
+    // 每隔两秒查询一次，直到所有代码题判题结束
+    pollJudge () {
+      this.clearJudgePoll()
+      this._judgePoll = setInterval(() => {
+        api.getExerciseReport(this.submissionId).then(res => {
+          const d = res.data.data || res.data
+          if (d.total_score != null) this.currentScore = d.total_score
+          if (d.pending_judge) return
+          this.clearJudgePoll()
+          this.pendingJudge = false
+          if (d.status === 'graded') {
+            this.loadReport()
+          } else {
+            // 代码题已判完，还有简答题等待 AI 批改
+            this.pendingAiGrading = true
+          }
+        }).catch(() => {
+          this.clearJudgePoll()
+          this.pendingJudge = false
+        })
+      }, 2000)
+    },
+    clearJudgePoll () {
+      if (this._judgePoll) {
+        clearInterval(this._judgePoll)
+        this._judgePoll = null
+      }
     },
     async startGradingStream () {
       if (!this.submissionId) return
@@ -420,6 +582,9 @@ export default {
         this.report = d
         if (d.total_score != null) this.currentScore = d.total_score
         this.phase = 'done'
+        // 打开报告时仍有代码题在判题，继续轮询直到判完
+        this.pendingJudge = !!d.pending_judge
+        if (this.pendingJudge) this.pollJudge()
       }).catch(() => {
         this.$message.error('加载报告失败')
         this.phase = 'done'
@@ -484,10 +649,50 @@ export default {
       return String(ans)
     },
     qTypeText (t) {
-      return { choice: '选择题', code: '代码题', short_answer: '简答题' }[t] || t || '题目'
+      return { choice: '选择题', fill_blank: '填空题', code: '代码题', short_answer: '简答题' }[t] || t || '题目'
     },
     qTypeTag (t) {
-      return { choice: '', code: 'warning', short_answer: 'info' }[t] || 'info'
+      return { choice: '', fill_blank: 'success', code: 'warning', short_answer: 'info' }[t] || 'info'
+    },
+    // 把填空题题干按 ___ 切开：{text} 是文字片段，{index} 是第几个空
+    blankSegments (q) {
+      const segs = []
+      const parts = String(q.content || '').split(/_{3,}/)
+      parts.forEach((part, i) => {
+        if (part) segs.push({ text: part })
+        if (i < parts.length - 1) segs.push({ index: i })
+      })
+      return segs
+    },
+    blankRef (answers, idx) {
+      const a = Array.isArray(answers) ? answers[idx] : answers
+      return a ? String(a).split('|').join(' 或 ') : '-'
+    },
+    isFillBlankCode (q) {
+      return !!(q.problem && q.problem.problem_type === 'fill_blank')
+    },
+    // 函数题的前置/后置代码，学生只读
+    readonlyParts (q) {
+      const parts = q.problem_detail && q.problem_detail.template_parts
+      return (parts && parts[this.codeLangs[q.id]]) || {}
+    },
+    formatCodeAnswer (q) {
+      if (!this.isFillBlankCode(q)) return q.answer || ''
+      return (Array.isArray(q.answer) ? q.answer : []).map((b, i) => `第 ${i + 1} 空：${b || '（未填写）'}`).join('\n')
+    },
+    judgeStatusText (result) {
+      return (JUDGE_RESULT_TEXT[result] || ['未知结果'])[0]
+    },
+    judgeTagType (result) {
+      return (JUDGE_RESULT_TEXT[result] || ['', 'info'])[1]
+    },
+    resultTagType (q) {
+      if (q.is_correct) return 'success'
+      return q.answer_score > 0 ? 'warning' : 'danger'
+    },
+    resultTagText (q) {
+      if (q.is_correct) return '正确'
+      return q.answer_score > 0 ? '部分得分' : '错误'
     },
     diffTag (d) {
       return { Low: 'success', Mid: 'warning', High: 'danger' }[d] || 'info'
@@ -593,6 +798,109 @@ export default {
 .q-score { margin-left: auto; font-size: 13px; color: #909399; }
 .q-content { font-size: 16px; line-height: 1.8; color: #303133; margin-bottom: 16px; }
 .q-body { margin-top: 4px; }
+
+/* 填空题 */
+.fill-blank-content { white-space: pre-wrap; }
+.fb-text { white-space: pre-wrap; }
+.fb-input {
+  width: 160px;
+  margin: 0 6px;
+  display: inline-flex;
+  vertical-align: middle;
+}
+.fb-report {
+  display: inline-block;
+  min-width: 80px;
+  padding: 0 8px;
+  margin: 0 4px;
+  border-bottom: 2px solid #f56c6c;
+  color: #f56c6c;
+  text-align: center;
+}
+.fb-report.ok { border-bottom-color: #67c23a; color: #67c23a; }
+.ra-row .ra-value:not(:first-of-type) { margin-left: 6px; }
+
+/* 代码题 */
+.problem-desc {
+  font-size: 14px;
+  line-height: 1.7;
+  color: #303133;
+  margin-bottom: 10px;
+}
+.problem-samples { margin-bottom: 10px; }
+.sample {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.sample-block {
+  flex: 1;
+  min-width: 0;
+  background: #f5f7fa;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.sample-label {
+  font-size: 12px;
+  color: #909399;
+  margin-bottom: 4px;
+}
+.sample-block pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: Consolas, Monaco, 'Courier New', monospace;
+  font-size: 13px;
+  color: #303133;
+}
+.problem-limit {
+  font-size: 12px;
+  color: #909399;
+  margin-bottom: 8px;
+}
+.code-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.code-toolbar-label { font-size: 13px; color: #606266; }
+.fn-readonly {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  background: #f8f8f9;
+  border: 1px dashed #dcdee2;
+  border-radius: 4px;
+  max-height: 220px;
+  overflow: auto;
+  code {
+    font-family: Consolas, Monaco, 'Courier New', monospace;
+    font-size: 13px;
+    color: #515a6e;
+    background: transparent;
+    padding: 0;
+  }
+}
+.fn-readonly-append { margin: 8px 0 0; }
+.score-status.judging { color: #e6a23c; }
+.judge-result { margin-top: 6px; }
+.judge-meta { font-size: 12px; color: #909399; margin-left: 8px; }
+.judge-error,
+.code-answer {
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  background: #f5f7fa;
+  border-radius: 6px;
+  max-height: 320px;
+  overflow: auto;
+  font-family: Consolas, Monaco, 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: #303133;
+}
+.judge-error { color: #f56c6c; }
 
 .q-option {
   display: flex;

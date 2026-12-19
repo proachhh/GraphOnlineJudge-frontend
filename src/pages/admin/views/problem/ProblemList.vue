@@ -31,7 +31,7 @@
           <template #default="{row}">
             <span v-show="!row.isEditing">{{row._id}}</span>
             <el-input v-show="row.isEditing" v-model="row._id"
-                      @keyup.enter.native="handleInlineEdit(row)">
+                      @keyup.enter="handleInlineEdit(row)">
 
             </el-input>
           </template>
@@ -41,8 +41,12 @@
           label="Title">
           <template #default="{row}">
             <span v-show="!row.isEditing">{{row.title}}</span>
+            <el-tag v-if="!row.isEditing && row.problem_type && row.problem_type !== 'traditional'" size="small"
+                    :type="row.problem_type === 'function' ? 'warning' : 'success'" style="margin-left:6px">
+              {{ {function: '函数题', fill_blank: '编程填空题'}[row.problem_type] }}
+            </el-tag>
             <el-input v-show="row.isEditing" v-model="row.title"
-                      @keyup.enter.native="handleInlineEdit(row)">
+                      @keyup.enter="handleInlineEdit(row)">
             </el-input>
           </template>
         </el-table-column>
@@ -74,15 +78,15 @@
           fixed="right"
           label="Operation"
           width="250">
-          <div slot-scope="scope">
-            <icon-btn name="Edit" icon="ios-create" @click.native="goEdit(scope.row.id)"></icon-btn>
+          <template #default="scope">
+            <icon-btn name="Edit" icon="ios-create" @click="goEdit(scope.row.id)"></icon-btn>
             <icon-btn v-if="contestId" name="Make Public" icon="ios-copy"
-                      @click.native="makeContestProblemPublic(scope.row.id)"></icon-btn>
+                      @click="makeContestProblemPublic(scope.row.id)"></icon-btn>
             <icon-btn icon="ios-download" name="Download TestCase"
-                      @click.native="downloadTestCase(scope.row.id)"></icon-btn>
+                      @click="downloadTestCase(scope.row.id)"></icon-btn>
             <icon-btn icon="ios-trash" name="Delete Problem"
-                      @click.native="deleteProblem(scope.row.id)"></icon-btn>
-          </div>
+                      @click="deleteProblem(scope.row.id)"></icon-btn>
+          </template>
         </el-table-column>
       </el-table>
       <div class="panel-options">
@@ -104,22 +108,22 @@
     </Panel>
     <el-dialog title="Sure to update the problem? "
                width="20%"
-               :visible.sync="InlineEditDialogVisible"
-               @close-on-click-modal="false">
+               v-model="InlineEditDialogVisible"
+               :close-on-click-modal="false">
       <div>
         <p>DisplayID: {{currentRow._id}}</p>
         <p>Title: {{currentRow.title}}</p>
       </div>
       <template #footer><span>
-        <cancel @click.native="InlineEditDialogVisible = false; getProblemList(currentPage)"></cancel>
-        <save @click.native="updateProblem(currentRow)"></save>
+        <cancel @click="InlineEditDialogVisible = false; getProblemList(currentPage)"></cancel>
+        <save @click="updateProblem(currentRow)"></save>
       </span></template>
     </el-dialog>
     <el-dialog title="Add Contest Problem"
                v-if="contestId"
                width="80%"
-               :visible.sync="addProblemDialogVisible"
-               @close-on-click-modal="false">
+               v-model="addProblemDialogVisible"
+               :close-on-click-modal="false">
       <add-problem-component :contestID="contestId" @on-change="getProblemList"></add-problem-component>
     </el-dialog>
   </div>

@@ -66,7 +66,7 @@
           <Page
             :total="contestProblems.length"
             :page-size="problemPageLimit"
-            :current.sync="problemCurrentPage"
+            v-model="problemCurrentPage"
             size="small"
             @on-change="onProblemPageChange">
           </Page>
@@ -286,6 +286,10 @@ export default {
   watch: {
     '$route' (newVal) {
       this.route_name = newVal.name
+      // 切换到另一场比赛时题目列表回到第一页，避免页码超出总页数后列表为空
+      if (newVal.params.contestID !== this.contestID) {
+        this.problemCurrentPage = 1
+      }
       this.contestID = newVal.params.contestID
       this.changeDomTitle({title: this.contest.title})
       if (newVal.name === 'contest-details') {

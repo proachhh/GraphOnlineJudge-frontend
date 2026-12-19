@@ -313,22 +313,6 @@ export default {
   getExerciseRanking (setId) {
     return ajax(`exercise/sets/${setId}/ranking/`, 'get')
   },
-  // Boss Exam (student)
-  getBossExams (params) {
-    return ajax('exercise/boss/', 'get', { params })
-  },
-  getBossExamDetail (id) {
-    return ajax(`exercise/boss/${id}/`, 'get')
-  },
-  startBossExam (id) {
-    return ajax(`exercise/boss/${id}/start/`, 'post')
-  },
-  submitBossExam (id, data) {
-    return ajax(`exercise/boss/${id}/submit/`, 'post', { data })
-  },
-  getBossExamReport (subId) {
-    return ajax(`exercise/boss/submissions/${subId}/report/`, 'get')
-  },
   // Teacher - Exercise Sets
   getTeacherExerciseSets (params) {
     return ajax('exercise/teacher/sets/', 'get', { params })
@@ -351,21 +335,25 @@ export default {
   aiGenerateQuestions (data) {
     return ajax('exercise/teacher/ai/generate-questions/', 'post', { data })
   },
-  // Teacher - Boss Exams
-  getTeacherBossExams (params) {
-    return ajax('exercise/teacher/boss/', 'get', { params })
+  // 按题号或标题搜索题库中的编程题（用于题集代码题）
+  teacherProblemLookup (keyword) {
+    return ajax('exercise/teacher/problem-lookup/', 'get', { params: { keyword } })
   },
-  createBossExam (data) {
-    return ajax('exercise/teacher/boss/create/', 'post', { data })
+  // Teacher - 试题库
+  getBankQuestions (params) {
+    return ajax('exercise/teacher/bank/questions/', 'get', { params })
   },
-  updateBossExam (id, data) {
-    return ajax(`exercise/teacher/boss/${id}/update/`, 'put', { data })
+  createBankQuestion (data) {
+    return ajax('exercise/teacher/bank/questions/create/', 'post', { data })
   },
-  deleteBossExam (id) {
-    return ajax(`exercise/teacher/boss/${id}/delete/`, 'delete')
+  bulkCreateBankQuestions (questions) {
+    return ajax('exercise/teacher/bank/questions/bulk-create/', 'post', { data: { questions } })
   },
-  publishBossExam (id) {
-    return ajax(`exercise/teacher/boss/${id}/publish/`, 'post')
+  updateBankQuestion (id, data) {
+    return ajax(`exercise/teacher/bank/questions/${id}/update/`, 'put', { data })
+  },
+  deleteBankQuestion (id) {
+    return ajax(`exercise/teacher/bank/questions/${id}/delete/`, 'delete')
   },
   // Teacher - Students
   getTeacherStudents () {
