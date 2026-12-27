@@ -37,31 +37,31 @@ export default [
   {
     name: 'class-list',
     path: '/class',
-    meta: {title: 'Class', requiresAuth: true},
+    meta: {title: '我的班级', requiresAuth: true, school: true},
     component: School.ClassList
   },
   {
     name: 'class-home',
     path: '/class/:classId',
-    meta: {title: 'Class', requiresAuth: true},
+    meta: {title: '班级详情', requiresAuth: true, school: true},
     component: School.ClassHome
   },
   {
     name: 'exam-create',
     path: '/class/:classId/exam/create',
-    meta: {title: 'CreateExam', requiresAuth: true},
+    meta: {title: '创建考试', requiresAuth: true, school: true},
     component: School.ExamCreate
   },
   {
     name: 'exam-page',
     path: '/exam/:examId',
-    meta: {title: 'Exam', requiresAuth: true},
+    meta: {title: '考试', requiresAuth: true, school: true},
     component: School.ExamPage
   },
   {
     name: 'exam-score',
     path: '/exam/:examId/score',
-    meta: {title: 'ExamScore', requiresAuth: true},
+    meta: {title: '考试成绩', requiresAuth: true, school: true},
     component: School.ExamScore
   },
   {

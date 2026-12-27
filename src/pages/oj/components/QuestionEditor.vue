@@ -14,13 +14,14 @@
               :placeholder="q.question_type === 'code' ? '作答说明（可选）' : '题干内容'"></el-input>
 
     <!-- 选择题选项 -->
-    <div v-if="q.question_type === 'choice'" class="qe-choices">
+    <div v-if="['choice', 'multiple_choice', 'true_false'].includes(q.question_type)" class="qe-choices">
       <div class="qe-choice" v-for="(c, ci) in q.choices" :key="ci">
-        <el-radio v-model="q.correct_answer" :label="c.key">{{ c.key }}</el-radio>
-        <el-input v-model="c.text" placeholder="选项内容" size="mini" style="flex:1"></el-input>
-        <el-button size="mini" type="danger" plain icon="el-icon-close" circle @click="removeChoice(ci)"></el-button>
+        <label v-if="q.question_type === 'multiple_choice'"><input type="checkbox" v-model="multipleKeys" :value="c.key" /> {{ c.key }}</label>
+        <el-radio v-else v-model="q.correct_answer" :label="c.key">{{ c.key }}</el-radio>
+        <el-input :readonly="q.question_type === 'true_false'" v-model="c.text" placeholder="选项内容" size="mini" style="flex:1"></el-input>
+        <el-button v-if="q.question_type !== 'true_false'" size="mini" type="danger" plain icon="el-icon-close" circle @click="removeChoice(ci)"></el-button>
       </div>
-      <el-button size="mini" type="primary" plain icon="el-icon-plus" @click="addChoice">添加选项</el-button>
+      <el-button v-if="q.question_type !== 'true_false'" :disabled="q.choices.length >= 26" size="mini" type="primary" plain icon="el-icon-plus" @click="addChoice">添加选项</el-button>
     </div>
 
     <!-- 填空题答案与判分规则 -->
@@ -73,6 +74,10 @@ export default {
     }
   },
   computed: {
+    multipleKeys: {
+      get () { return String(this.q.correct_answer || '').split(',').filter(Boolean) },
+      set (keys) { this.q.correct_answer = keys.join(',') }
+    },
     q () {
       return this.question
     },
@@ -100,7 +105,7 @@ export default {
   methods: {
     ensureTypeFields () {
       const q = this.q
-      if (q.question_type === 'choice') {
+      if (['choice', 'multiple_choice', 'true_false'].includes(q.question_type)) {
         if (!q.choices || !q.choices.length) {
           q.choices = [{ key: 'A', text: '' }, { key: 'B', text: '' }]
           q.correct_answer = ''
@@ -120,12 +125,10 @@ export default {
     },
     removeChoice (index) {
       const choices = this.q.choices
+      const selected = choices.filter(c => this.multipleKeys.includes(c.key))
       choices.splice(index, 1)
       choices.forEach((c, i) => { c.key = String.fromCharCode(65 + i) })
-      // 被删掉的选项正好是正确答案时，改选第一个选项
-      if (!choices.some(c => c.key === this.q.correct_answer)) {
-        this.q.correct_answer = choices.length ? choices[0].key : ''
-      }
+      this.multipleKeys = choices.filter(c => selected.includes(c)).map(c => c.key)
     },
     problemLabel (p) {
       const type = { function: '函数题', fill_blank: '编程填空题' }[p.problem_type] || '编程题'

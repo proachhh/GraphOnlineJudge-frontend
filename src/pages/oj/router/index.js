@@ -18,7 +18,7 @@ const router = createRouter({
 })
 
 // 全局身份确认
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to, from, next) => {
   LoadingBar.start()
   if (to.matched.some(record => record.meta.requiresAuth)) {
     if (!storage.get(STORAGE_KEY.AUTHED)) {
@@ -28,6 +28,24 @@ router.beforeEach((to, from, next) => {
         name: 'home'
       })
     } else {
+      // 工作台是独立页面，没有导航栏代为获取用户信息。直接刷新班级页也要先确认角色。
+      if (to.meta.school || to.name === 'teacher-dashboard') {
+        if (!store.getters.isAuthenticated) {
+          try {
+            await store.dispatch('getProfile')
+          } catch {
+            return next({ name: 'home' })
+          }
+        }
+        if (!store.getters.isAuthenticated) return next({ name: 'login' })
+        if (to.meta.school && !store.getters.schoolEnabled) {
+          Message.info('班级与考试暂未开放')
+          return next({ name: 'home' })
+        }
+        if (to.name === 'exam-create' && !store.getters.isTeacher && !store.getters.isAdminRole) {
+          return next({ name: 'class-list' })
+        }
+      }
       next()
     }
   } else {

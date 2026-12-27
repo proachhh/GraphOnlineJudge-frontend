@@ -90,7 +90,7 @@ export default {
         if (this.filters[k]) params[k] = this.filters[k]
       })
       api.getBankQuestions(params).then(res => {
-        this.list = res.data.data || []
+        this.list = (res.data.data || []).filter(q => !['multiple_choice', 'true_false'].includes(q.question_type))
         this.topics = res.data.topics || []
       }).catch(() => { this.$message.error('加载试题库失败') })
         .finally(() => { this.loading = false })

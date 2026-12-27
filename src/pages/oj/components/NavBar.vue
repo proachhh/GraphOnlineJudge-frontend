@@ -18,7 +18,7 @@
           <Icon type="ios-trophy"></Icon>
           {{$t('m.Contests')}}
         </Menu-item>
-        <Menu-item name="/class">
+        <Menu-item v-if="schoolEnabled" name="/class">
           <Icon type="ios-school"></Icon>
           班级
         </Menu-item>
@@ -129,11 +129,6 @@
       ...mapActions(['getProfile']),
       handleRoute (route) {
         if (!route) return
-        // 班级与考试功能暂时屏蔽：点击只提示，不再跳转
-        if (route === '/class') {
-          this.$Message.info('功能开发中')
-          return
-        }
         if (route.indexOf('admin') >= 0) {
           window.open('/admin/')
         } else if (route === '/teacher') {
@@ -154,7 +149,7 @@
       }
     },
     computed: {
-      ...mapGetters(['website', 'user', 'profile', 'isAuthenticated', 'isAdminRole', 'isTeacher']),
+      ...mapGetters(['website', 'user', 'profile', 'isAuthenticated', 'isAdminRole', 'isTeacher', 'schoolEnabled']),
       logoSrc () {
         // 首页未滚动时显示 logo.png，学习页面（透明背景）也显示 logo.png，其他情况显示 logo2.png
         const isLearningPath = this.$route.path === '/knowledge-universe'
@@ -166,6 +161,7 @@
         if (path === '/' || path.startsWith('/home')) return '/'
         if (path.startsWith('/problem')) return '/problem'
         if (path.startsWith('/contest')) return '/contest'
+        if (this.$route.meta.school) return '/class'
         if (path.startsWith('/status') && this.$route.query.problemID) return '/problem'
         if (path.startsWith('/knowledge-universe')) return '/knowledge-universe'
         if (path.startsWith('/algorithm-viz')) return '/algorithm-viz'

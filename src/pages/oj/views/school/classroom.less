@@ -1,0 +1,97 @@
+// 弹窗内容挂载到 body，使用原生表单按钮兼容两套 UI 库的按钮注册。
+.class-submit, .school-page .el-button.el-button--primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  color: white;
+  background: #2455af;
+  border: 1px solid #2455af;
+  border-radius: 5px;
+  padding: 0 15px;
+  min-height: 32px;
+  cursor: pointer;
+  &:hover { background: #1e468f; color: white; }
+  &:disabled { opacity: .55; cursor: not-allowed; }
+}
+.school-page {
+  --el-color-primary: #2455af;
+  --ink: #172d4e;
+  --muted: #64748b;
+  --line: #e1e7ef;
+  --accent: #2455af;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.55;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 30px 18px 48px;
+  &.embedded { padding: 0; max-width: none; }
+  h2, h3 { color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
+  h2 { font-size: 25px; font-weight: 650; }
+  h3 { font-size: 18px; }
+  .muted { color: var(--muted); }
+  .toolbar, .actions, .tabs, .meta-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .toolbar { justify-content: space-between; gap: 14px; }
+  .actions .el-button + .el-button { margin-left: 0; }
+  .tabs { border-bottom: 1px solid var(--line); gap: 22px; margin: 18px 0; }
+  .tabs button, .text-action {
+    cursor: pointer;
+    font: inherit;
+    color: var(--accent);
+    border: 0;
+    background: none;
+    padding: 0;
+  }
+  .tabs button {
+    color: var(--muted);
+    padding: 10px 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+  }
+  .tabs button.selected { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .text-action:hover { text-decoration: underline; }
+  .text-action:disabled { color: #94a3b8; cursor: default; }
+  .text-action.danger { color: #b42318; }
+  .badge {
+    display: inline-block;
+    font-size: 12px;
+    line-height: 22px;
+    padding: 0 8px;
+    border-radius: 5px;
+    color: var(--accent);
+    background: #edf3ff;
+    white-space: nowrap;
+  }
+  .badge.pending { color: #985314; background: #fff4de; }
+  .badge.quiet { color: #59667b; background: #eef1f6; }
+  .badge.running { color: #087557; background: #e0f6ed; }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    background: #fff;
+    border: 1px dashed #d5dfed;
+    padding: 55px 18px;
+    border-radius: 10px;
+    strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 6px; }
+  }
+  .table-wrap { overflow-x: auto; background: white; border: 1px solid var(--line); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+  th, td { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 500; color: #52647b; background: #f6f8fb; }
+  tbody tr:last-child td { border: 0; }
+  tbody tr:hover { background: #f8fbff; }
+  .search { width: min(240px, 100%); }
+  @media (max-width: 650px) {
+    padding: 20px 10px 36px;
+    .tabs { gap: 2px 16px; }
+    h2 { font-size: 22px; }
+    th, td { padding: 11px; }
+  }
+}

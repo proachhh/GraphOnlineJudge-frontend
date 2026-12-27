@@ -466,6 +466,15 @@ export default {
   getMyClasses () {
     return ajax('school/class/', 'get')
   },
+  getGrants () {
+    return ajax('school/class/grant/', 'get')
+  },
+  requestGrant (data) {
+    return ajax('school/class/grant/', 'post', { data })
+  },
+  decideGrant (data) {
+    return ajax('school/class/grant/', 'put', { data })
+  },
   createClass (data) {
     return ajax('school/class/', 'post', { data })
   },
@@ -487,8 +496,8 @@ export default {
   classMemberAction (data) {
     return ajax('school/class/member/', 'put', { data })
   },
-  quitClass (classId) {
-    return ajax('school/class/member/', 'delete', { params: { class_id: classId } })
+  quitClass (classId, expectedStatus) {
+    return ajax('school/class/member/', 'delete', { params: { class_id: classId, expected_status: expectedStatus } })
   },
   getClassDashboard (classId) {
     return ajax('school/class/dashboard/', 'get', { params: { class_id: classId } })
@@ -496,6 +505,18 @@ export default {
   // ==================== 考试 ====================
   getExams (classId) {
     return ajax('school/exam/', 'get', { params: { class_id: classId } })
+  },
+  getExamBank (params) {
+    return ajax('school/exam/bank/', 'get', { params })
+  },
+  getExamPlan (id) {
+    return ajax('school/exam/plan/', 'get', { params: { id } })
+  },
+  updateExamPlan (data) {
+    return ajax('school/exam/plan/', 'post', { data })
+  },
+  finishExam (examId) {
+    return ajax('school/exam/finish/', 'post', { data: { exam_id: examId } })
   },
   createExam (data) {
     return ajax('school/exam/', 'post', { data })
@@ -506,8 +527,33 @@ export default {
   deleteExam (id) {
     return ajax('school/exam/', 'delete', { params: { id } })
   },
-  enterExam (examId) {
-    return ajax('school/exam/enter/', 'get', { params: { exam_id: examId } })
+  getAssemblyTopics () {
+    return ajax('school/exam/assemble/', 'get')
+  },
+  assembleExam (data) {
+    return ajax('school/exam/assemble/', 'post', { data })
+  },
+  getExamLive (examId, classId) {
+    return ajax('school/exam/live/', 'get', { params: { exam_id: examId, class_id: classId || undefined } })
+  },
+  interveneExam (data, classId) {
+    return ajax('school/exam/live/', 'post', { data, params: { class_id: classId || undefined } })
+  },
+  examInsights (examId, classId, report = false) {
+    return ajax('school/exam/insights/', report ? 'post' : 'get', { params: { exam_id: examId, class_id: classId || undefined } })
+  },
+  classHomework (classId, page) {
+    return ajax('school/class/homework/', 'get', { params: { class_id: classId, page } })
+  },
+  getExamSession (examId, heartbeat = false) {
+    if (heartbeat) return ajax('school/exam/session/', 'post', { data: { exam_id: examId } })
+    return ajax('school/exam/session/', 'get', { params: { exam_id: examId } })
+  },
+  enterExam (examId, fullscreen) {
+    return ajax('school/exam/enter/', 'post', { data: { exam_id: examId, fullscreen } })
+  },
+  saveExamDraft (data) {
+    return ajax('school/exam/draft/', 'post', { data })
   },
   getExamProblem (examId, problemId) {
     return ajax('school/exam/problem/', 'get', { params: { exam_id: examId, problem_id: problemId } })
@@ -518,11 +564,17 @@ export default {
   getExamMySubmissions (examId, problemId) {
     return ajax('school/exam/submit/', 'get', { params: { exam_id: examId, problem_id: problemId } })
   },
-  getExamScore (examId) {
-    return ajax('school/exam/score/', 'get', { params: { exam_id: examId } })
+  getExamScore (examId, classId) {
+    return ajax('school/exam/score/', 'get', { params: { exam_id: examId, class_id: classId || undefined } })
   },
-  getExamMonitor (examId) {
-    return ajax('school/exam/monitor/', 'get', { params: { exam_id: examId } })
+  getExamReview (params) {
+    return ajax('school/exam/review/', 'get', { params })
+  },
+  updateExamGrade (data, classId) {
+    return ajax('school/exam/review/', 'post', { data, params: { class_id: classId || undefined } })
+  },
+  getExamMonitor (examId, classId) {
+    return ajax('school/exam/monitor/', 'get', { params: { exam_id: examId, class_id: classId || undefined } })
   },
   reportExamEvent (data) {
     return ajax('school/exam/monitor/', 'post', { data })

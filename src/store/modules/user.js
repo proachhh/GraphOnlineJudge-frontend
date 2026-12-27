@@ -14,6 +14,7 @@ const getters = {
   isAuthenticated: (state, getters) => {
     return !!getters.user.id
   },
+  schoolEnabled: state => state.profile.school_enabled === true,
   isTeacher: (state, getters) => {
     return getters.user.admin_type === USER_TYPE.TEACHER
   },
@@ -43,7 +44,7 @@ const mutations = {
 
 const actions = {
   getProfile ({commit}) {
-    api.getUserInfo().then(res => {
+    return api.getUserInfo().then(res => {
       commit(types.CHANGE_PROFILE, {
         profile: res.data.data || {}
       })

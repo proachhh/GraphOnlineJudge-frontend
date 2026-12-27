@@ -8,13 +8,15 @@
       </div>
     </div>
     <p class="bank-tip">
-      试题库中的题目可以被多个题集引用，在"题集管理 → 从试题库挑选"中加入题集。
+      班级考试与作业可在组卷时选择这里的题目。已发布的试卷保留原题与原答案。多选题和判断题仅用于班级考试与作业。
       在试题库里修改题目会同步到所有引用它的题集；在题集里修改来自试题库的题目，只影响该题集。
     </p>
 
     <div class="bank-filters">
       <el-select v-model="filters.question_type" size="small" clearable placeholder="全部题型" style="width:120px" @change="load">
-        <el-option label="选择题" value="choice"></el-option>
+        <el-option label="单选题" value="choice"></el-option>
+        <el-option label="多选题" value="multiple_choice"></el-option>
+        <el-option label="判断题" value="true_false"></el-option>
         <el-option label="填空题" value="fill_blank"></el-option>
         <el-option label="简答题" value="short_answer"></el-option>
       </el-select>
@@ -64,8 +66,10 @@
                custom-class="dash-dialog" :close-on-click-modal="false">
       <el-form label-width="90px" size="small">
         <el-form-item label="题型">
-          <el-select v-model="editForm.question_type" style="width:160px">
-            <el-option label="选择题" value="choice"></el-option>
+          <el-select v-model="editForm.question_type" @change="resetAnswer" style="width:160px">
+            <el-option label="单选题" value="choice"></el-option>
+            <el-option label="多选题" value="multiple_choice" :disabled="editRefCount > 0"></el-option>
+            <el-option label="判断题" value="true_false" :disabled="editRefCount > 0"></el-option>
             <el-option label="填空题" value="fill_blank"></el-option>
             <el-option label="简答题" value="short_answer"></el-option>
           </el-select>
@@ -85,7 +89,7 @@
         </el-form-item>
         <el-form-item label="默认分值">
           <el-input-number v-model="editForm.default_score" :min="1" :max="100"></el-input-number>
-          <span class="form-hint">加入题集时的分值，各题集可以自行调整</span>
+          <span class="form-hint">组卷时可重新设置分值</span>
         </el-form-item>
         <el-form-item label="题目内容">
           <question-editor :question="editForm" rule-label="设置本题的判分规则"></question-editor>
@@ -230,7 +234,7 @@ export default {
         difficulty: q.difficulty,
         grading_rule: q.question_type === 'fill_blank' && q.rule_override ? Object.assign({}, q.grading_rule) : {}
       }
-      if (q.question_type === 'choice') {
+      if (['choice', 'multiple_choice', 'true_false'].includes(q.question_type)) {
         data.choices = (q.choices || []).filter(c => c.text && c.text.trim()).map(c => ({ key: c.key, text: c.text }))
         data.correct_answer = q.correct_answer
       } else if (q.question_type === 'fill_blank') {
@@ -240,7 +244,22 @@ export default {
       }
       return data
     },
+    resetAnswer (type) {
+      const q = this.editForm
+      q.correct_answer = ''
+      if (type === 'true_false') q.choices = [{ key: 'A', text: '正确' }, { key: 'B', text: '错误' }]
+      else if (q.choices?.[0]?.text === '正确' && q.choices?.[1]?.text === '错误') q.choices = this.emptyForm().choices
+    },
     saveEdit () {
+      const q = this.editPayload()
+      if (!q.content.trim()) return this.$message.warning('请填写题干')
+      if (q.choices) {
+        const keys = q.correct_answer.split(',').filter(Boolean)
+        if (q.choices.length < 2 || keys.length < (q.question_type === 'multiple_choice' ? 2 : 1) ||
+            keys.some(k => !q.choices.find(c => c.key === k))) {
+          return this.$message.warning('请补全选项和正确答案，多选题至少选中两项')
+        }
+      }
       const request = () => {
         this.saving = true
         const req = this.editForm.id
@@ -320,7 +339,7 @@ export default {
       return q.correct_answer || '-'
     },
     typeText (t) {
-      return { choice: '选择题', fill_blank: '填空题', short_answer: '简答题' }[t] || t
+      return { choice: '单选题', multiple_choice: '多选题', true_false: '判断题', fill_blank: '填空题', short_answer: '简答题' }[t] || t
     },
     typeTag (t) {
       return { choice: '', fill_blank: 'success', short_answer: 'info' }[t] || 'info'

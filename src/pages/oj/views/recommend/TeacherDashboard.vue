@@ -33,7 +33,7 @@
             <el-icon-search/>
             <span>代码查重</span>
           </div>
-          <div class="nav-item" :class="{ active: activeSection === 'class' }" @click="switchSection('class')">
+          <div v-if="schoolEnabled" class="nav-item" :class="{ active: activeSection === 'class' }" @click="switchSection('class')">
             <el-icon-setting/>
             <span>班级与考试</span>
           </div>
@@ -315,18 +315,20 @@
         </template>
 
         <!-- ===== 班级与考试（列表 → 班级主页 → 建考试/成绩单，全部保留左侧菜单栏）===== -->
-        <template v-else-if="section === 'class'">
+        <template v-else-if="section === 'class' && schoolEnabled">
           <ClassHome v-if="classNav && classNav.view === 'home'" :key="'home-' + classNav.classId"
                      embedded :class-id="String(classNav.classId)"
-                     @back="classNav = null"
-                     @create-exam="classNav = { view: 'exam-create', classId: classNav.classId }"
-                     @open-score="classNav = { view: 'exam-score', examId: $event, fromClassId: classNav.classId }" />
+                     :initial-tab="classNav.tab" @back="classNav = null"
+                     @create-exam="classNav = { view: 'exam-create', classId: classNav.classId, planId: $event }"
+                     @create-homework="classNav = { view: 'exam-create', classId: classNav.classId, homework: true }"
+                     @open-score="(id, live) => classNav = { view: 'exam-score', examId: id, fromClassId: classNav.classId, live }" />
           <ExamCreate v-else-if="classNav && classNav.view === 'exam-create'" :key="'create-' + classNav.classId"
                       embedded :class-id="String(classNav.classId)"
-                      @back="classNav = { view: 'home', classId: classNav.classId }"
-                      @done="classNav = { view: 'home', classId: classNav.classId }" />
+                      :plan-id="classNav.planId" :homework-default="classNav.homework"
+                      @back="classNav = { view: 'home', classId: $event, tab: 'exams' }" />
           <ExamScore v-else-if="classNav && classNav.view === 'exam-score'" :key="'score-' + classNav.examId"
-                     embedded :exam-id="String(classNav.examId)"
+                     embedded :exam-id="String(classNav.examId)" :start-live="classNav.live" :class-id="classNav.fromClassId"
+                     @create-exam="classNav = { view: 'exam-create', classId: classNav.fromClassId, planId: $event }"
                      @back="classNav = { view: 'home', classId: classNav.fromClassId }" />
           <ClassList v-else embedded @open-class="classNav = { view: 'home', classId: $event }" />
         </template>
@@ -556,12 +558,6 @@ export default {
       classNav: null
     }
   },
-  watch: {
-    // 导航栏"班级"按钮带 query 跳转过来时自动切到班级板块
-    '$route.query.section' (v) {
-      if (v === 'class') this.switchSection('class')
-    }
-  },
   mounted () {
     this.loadTopics()
     this.loadSets()
@@ -574,6 +570,9 @@ export default {
     this.disposeCharts()
   },
   computed: {
+    schoolEnabled () {
+      return this.$store.getters.schoolEnabled
+    },
     canAccess () {
       return !!(this.$store.getters.isTeacher || this.$store.getters.isAdminRole)
     },
@@ -688,6 +687,12 @@ export default {
     }
   },
   watch: {
+    '$route.query.section' (value) {
+      if (value === 'class') this.switchSection('class')
+    },
+    schoolEnabled (enabled) {
+      if (!enabled && this.section === 'class') this.switchSection('stats')
+    },
     stats () {
       if (this.section === 'stats' && this.stats) {
         this.renderCharts()
@@ -697,6 +702,7 @@ export default {
   methods: {
     // ---------- 通用 ----------
     switchSection (s) {
+      if (s === 'class' && !this.schoolEnabled) return
       this.section = s
       this.activeSection = s
       if (s !== 'class') this.classNav = null

@@ -3,12 +3,12 @@
     <NavBar v-if="!isStandalonePage"></NavBar>
     <GlobalSidebar v-if="!isStandalonePage"></GlobalSidebar>
     <div class="content-app" :class="{ 'home-page': isHomePage, 'chat-page': isChatPage, 'full-screen-page': isFullWidthPage, 'standalone-page': isStandalonePage }">
-      <router-view></router-view>
+      <router-view :key="$route.name === 'exam-page' ? $route.path : undefined"></router-view>
     </div>
     <div class="global-footer" v-if="!isStandalonePage" :class="{ 'home-page': isHomePage, 'chat-page': isChatPage, 'problem-page': isProblemPage, 'hide-footer': isFullWidthPage }">
       <p v-html="website.website_footer"></p>
     </div>
-    <BackTop></BackTop>
+    <BackTop v-if="$route.name !== 'exam-page'"></BackTop>
   </div>
 </template>
 
@@ -68,7 +68,8 @@
         return this.$route.name === 'immersion-practice' || this.$route.path === '/knowledge-universe'
       },
       isStandalonePage () {
-        return this.$route.path === '/teacher' ||
+        return this.$route.name === 'exam-page' ||
+               this.$route.path === '/teacher' ||
                this.$route.path === '/teacher/' ||
                this.$route.path === '/login' ||
                this.$route.path === '/register'

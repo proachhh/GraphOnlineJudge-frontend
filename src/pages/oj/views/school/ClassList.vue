@@ -1,205 +1,206 @@
 <template>
-  <div class="class-list-page">
-    <el-button v-if="!embedded" icon="el-icon-arrow-left" size="small" plain @click="$router.back()">返回</el-button>
-    <div class="page-header">
-      <h2><Icon type="ios-school" /> 我的班级</h2>
-      <p class="sub">教师可以创建班级并邀请学生加入，学生通过邀请码进班后参加班级考试与作业</p>
+  <section class="school-page" :class="{ embedded }">
+    <header class="toolbar">
+      <h2>我的班级</h2>
+      <div class="actions">
+        <el-button :loading="loading" @click="load">刷新</el-button>
+        <el-button v-if="isTeacherView" @click="grants = true">{{ isAdminRole ? '教师授权管理' : '申请管理班级' }}</el-button>
+        <el-button v-if="isTeacherView" type="primary" @click="creating = true">创建班级</el-button>
+        <el-button v-else type="primary" @click="openJoin">加入班级</el-button>
+      </div>
+    </header>
+    <nav class="tabs" aria-label="班级状态">
+      <button v-for="item in tabs" :key="item.key" :class="{ selected: tab === item.key }"
+              :aria-pressed="tab === item.key" @click="tab = item.key; keyword = ''">
+        {{ item.label }} <span>{{ item.count }}</span>
+      </button>
+      <el-input class="search" v-model="keyword" clearable placeholder="搜索班级、教师或学期" />
+    </nav>
+
+    <div v-if="failed" class="empty">班级加载失败，<button class="text-action" @click="load">重新加载</button></div>
+    <div v-else-if="loading && !classes.length" class="empty">正在加载班级…</div>
+    <div v-else-if="!filtered.length" class="empty">
+      <strong>{{ keyword.trim() ? '未找到匹配的班级' : emptyText }}</strong>
+      <span v-if="!keyword.trim() && tab === 'active'">
+        {{ isTeacherView ? '创建班级后，复制邀请码发给学生。' : '使用任课教师提供的邀请码加入班级。' }}
+      </span>
+    </div>
+    <div v-else class="class-grid">
+      <article v-for="group in filtered" :key="group.id" class="group-card">
+        <div class="toolbar">
+          <span class="badge" :class="{ quiet: group.status === 'archived' }">{{ group.semester || '未设置学期' }}</span>
+          <span v-if="group.membership_status === 'active'" class="muted">{{ roleName[group.role] }}</span>
+          <span v-else class="badge pending">{{ stateName[group.membership_status] }}</span>
+        </div>
+        <h3>{{ group.name }}</h3>
+        <div class="meta-row muted">
+          <span v-if="isTeacherView">班级编号 {{ group.id }}</span>
+          <span>教师 {{ group.teacher }}</span>
+          <span v-if="group.member_count != null">{{ group.member_count }} 名学生</span>
+          <span v-if="group.assistant_count">{{ group.assistant_count }} 名助教</span>
+        </div>
+        <footer class="toolbar">
+          <template v-if="group.membership_status === 'active'">
+            <span v-if="group.status === 'archived'" class="muted">已归档</span>
+            <span v-else-if="group.pending_count" class="badge pending">{{ group.pending_count }} 人待审核</span>
+            <span v-else-if="group.is_manager" class="muted">邀请码 <b>{{ group.invite_code }}</b></span>
+            <span v-else class="muted">{{ group.join_method === 'approval' ? '审核入班' : '邀请码入班' }}</span>
+            <button class="text-action" @click="goClass(group.id)">{{ group.status === 'archived' ? '查看归档' : '进入班级' }} →</button>
+          </template>
+          <template v-else-if="group.membership_status === 'pending'">
+            <span class="muted">等待教师或助教审核</span>
+            <button class="text-action" :disabled="busy" @click="withdraw(group)">撤回申请</button>
+          </template>
+          <template v-else>
+            <span class="muted">可使用邀请码重新申请</span>
+            <button class="text-action" @click="openJoin">重新申请</button>
+          </template>
+        </footer>
+      </article>
     </div>
 
-    <!-- 教师端：创建班级 -->
-    <Card v-if="isTeacherView" class="create-card" dis-hover>
-      <p slot="title"><Icon type="ios-add-circle-outline" /> 创建新班级</p>
-      <Form ref="createForm" :model="createForm" :rules="createRules" inline>
-        <FormItem prop="name">
-          <Input v-model="createForm.name" placeholder="班级名称，如：2026级软件工程2班" style="width: 260px" />
-        </FormItem>
-        <FormItem>
-          <el-select v-model="createForm.semester" clearable placeholder="学期（选填）" size="small" style="width: 180px">
-            <el-option v-for="s in semesterOptions" :key="s" :label="s" :value="s" />
-          </el-select>
-        </FormItem>
-        <FormItem>
-          <el-select v-model="createForm.join_method" size="small" style="width: 150px">
-            <el-option label="邀请码直接进班" value="code" />
-            <el-option label="申请后需审批" value="approval" />
-          </el-select>
-        </FormItem>
-        <FormItem>
-          <Button type="primary" :loading="creating" @click="handleCreate">创建班级</Button>
-        </FormItem>
-      </Form>
-    </Card>
-
-    <!-- 学生端：加入班级 -->
-    <Card v-else class="create-card" dis-hover>
-      <p slot="title"><Icon type="ios-log-in" /> 加入班级</p>
-      <Form inline>
-        <FormItem>
-          <Input v-model="joinCode" placeholder="输入教师提供的邀请码" style="width: 260px" />
-        </FormItem>
-        <FormItem>
-          <Input v-model="joinStudentId" placeholder="学号（选填）" style="width: 150px" />
-        </FormItem>
-        <FormItem>
-          <Input v-model="joinRealName" placeholder="真实姓名（选填）" style="width: 150px" />
-        </FormItem>
-        <FormItem>
-          <Button type="primary" :loading="joining" @click="handleJoin">加入</Button>
-        </FormItem>
-      </Form>
-    </Card>
-
-    <Row :gutter="16" class="class-grid">
-      <Col v-for="cls in classes" :key="cls.id" span="8">
-        <Card class="class-card" dis-hover>
-          <div class="class-card-body" @click="goClass(cls)">
-            <h3>{{ cls.name }}</h3>
-            <p class="meta">
-              <Icon type="ios-calendar-outline" /> {{ cls.semester || '未设置学期' }}
-              <span v-if="isTeacherView" class="member-badge"><Icon type="ios-people" /> {{ cls.member_count }} 人</span>
-              <span v-else class="member-badge teacher">教师：{{ cls.teacher }}</span>
-            </p>
-            <div class="desc" v-html="cls.description || '暂无介绍'"></div>
-            <p class="invite" v-if="isTeacherView">邀请码：<b>{{ cls.invite_code }}</b></p>
-          </div>
-        </Card>
-      </Col>
-    </Row>
-    <div v-if="!classes.length" class="empty">
-      <Icon type="ios-folder-open-outline" size="48" />
-      <p>{{ isTeacherView ? '还没有创建班级，先创建一个吧' : '还没有加入任何班级，向老师索要邀请码' }}</p>
-    </div>
-  </div>
+    <ClassGrants v-if="grants" :admin="isAdminRole" @close="grants = false; load()" @changed="load" />
+    <ClassForm v-if="creating" @close="creating = false" @saved="created" />
+    <el-dialog v-model="joining" title="加入班级" width="min(420px, 92vw)" append-to-body :close-on-click-modal="false">
+      <form class="join-form" @submit.prevent="join">
+        <label>邀请码<el-input v-model="form.invite_code" placeholder="输入教师提供的邀请码" maxlength="16" /></label>
+        <label>学号<el-input v-model="form.student_id" placeholder="选填，留空使用个人资料" maxlength="32" /></label>
+        <label>真实姓名<el-input v-model="form.real_name" placeholder="选填，留空使用个人资料" maxlength="32" /></label>
+        <div>
+          <el-button :disabled="busy" @click="joining = false">取消</el-button>
+          <button type="submit" class="class-submit" :disabled="busy || !form.invite_code.trim()">确认加入</button>
+        </div>
+      </form>
+    </el-dialog>
+  </section>
 </template>
 
 <script>
-import api from '@oj/api'
 import { mapGetters } from 'vuex'
+import { ElMessageBox } from 'element-plus'
+import api from '@oj/api'
+import './classroom.less'
+import ClassGrants from './ClassGrants.vue'
+import ClassForm from './ClassForm.vue'
+
+function category (group) {
+  if (group.status === 'archived') return 'archived'
+  if (group.is_manager && !group.is_owner) return 'authorized'
+  return group.membership_status === 'active' ? 'active' : 'applications'
+}
 
 export default {
   name: 'ClassList',
-  props: {
-    // 嵌入教师工作台时为 true（隐藏返回按钮）
-    embedded: {
-      type: Boolean,
-      default: false
-    }
-  },
+  components: { ClassForm, ClassGrants },
+  props: { embedded: Boolean },
+  emits: ['open-class'],
   data () {
     return {
-      classes: [],
-      creating: false,
-      joining: false,
-      joinCode: '',
-      joinStudentId: '',
-      joinRealName: '',
-      createForm: {
-        name: '',
-        semester: '',
-        join_method: 'code'
-      },
-      createRules: {
-        name: [{ required: true, message: '请输入班级名称', trigger: 'blur' }]
-      }
+      classes: [], loading: false, failed: false, busy: false,
+      grants: false, creating: false, joining: false, tab: 'active', keyword: '',
+      form: { invite_code: '', student_id: '', real_name: '' },
+      roleName: { teacher: '任课教师', assistant: '助教', student: '学生' },
+      stateName: { rejected: '未通过', pending: '待审核', removed: '已移出' }
     }
   },
   computed: {
     ...mapGetters(['isTeacher', 'isAdminRole']),
-    // 教师/管理员（含超管）都显示教师端视图
-    isTeacherView () {
-      return this.isTeacher || this.isAdminRole
+    isTeacherView () { return this.isTeacher || this.isAdminRole },
+    tabs () {
+      const tabs = [
+        { key: 'active', label: this.isTeacher && !this.isAdminRole ? '我创建的班级' : '当前班级' },
+        ...(this.isTeacher && !this.isAdminRole ? [{ key: 'authorized', label: '授权管理' }] : []),
+        { key: 'applications', label: '入班申请' },
+        { key: 'archived', label: '已归档' }
+      ]
+      return tabs.map(tab => ({ ...tab, count: this.classes.filter(c => category(c) === tab.key).length }))
+        .filter(tab => tab.key !== 'applications' || !this.isTeacherView || tab.count)
     },
-    // 学期下拉选项：当前年份前后各 2 年，每学年两学期
-    semesterOptions () {
-      const y = new Date().getFullYear()
-      const list = []
-      for (let base = y - 2; base <= y + 1; base++) {
-        list.push(`${base}-${base + 1}-1`)
-        list.push(`${base}-${base + 1}-2`)
-      }
-      return list.reverse()
+    filtered () {
+      const query = this.keyword.trim().toLowerCase()
+      return this.classes.filter(c => category(c) === this.tab &&
+        [c.name, c.teacher, c.semester].some(v => (v || '').toLowerCase().includes(query)))
+    },
+    emptyText () {
+      return { active: '暂无班级', authorized: '暂无授权管理的班级', applications: '暂无入班申请', archived: '暂无归档班级' }[this.tab]
     }
   },
-  mounted () {
-    this.load()
-  },
+  mounted () { this.load() },
   methods: {
-    load () {
-      api.getMyClasses().then(res => {
-        this.classes = res.data.data
-      })
-    },
-    handleCreate () {
-      this.$refs.createForm.validate(valid => {
-        if (!valid) return
-        this.creating = true
-        api.createClass(this.createForm).then(res => {
-          this.$Message.success('班级创建成功')
-          this.createForm.name = ''
-          this.load()
-        }).finally(() => {
-          this.creating = false
-        })
-      })
-    },
-    handleJoin () {
-      if (!this.joinCode.trim()) {
-        this.$Message.warning('请输入邀请码')
-        return
+    async load () {
+      this.loading = true
+      this.failed = false
+      try {
+        this.classes = (await api.getMyClasses()).data.data
+      } catch {
+        this.failed = true
+      } finally {
+        this.loading = false
       }
+    },
+    openJoin () {
+      this.form = { invite_code: '', student_id: '', real_name: '' }
       this.joining = true
-      api.joinClass({
-        invite_code: this.joinCode.trim(),
-        student_id: this.joinStudentId,
-        real_name: this.joinRealName
-      }).then(res => {
-        const status = res.data.data.status
-        this.$Message.success(status === 'active' ? '加入成功' : '申请已提交，等待教师审批')
-        this.joinCode = ''
-        this.load()
-      }).finally(() => {
-        this.joining = false
-      })
     },
-    goClass (cls) {
-      // 记住学生最后浏览的班级，导航栏"班级"默认进入
-      localStorage.setItem('last_class_id', String(cls.id))
-      // 嵌入教师工作台时通知父组件切换，独立页面时走路由
-      if (this.embedded) {
-        this.$emit('open-class', cls.id)
-      } else {
-        this.$router.push({ name: 'class-home', params: { classId: String(cls.id) } })
+    async join () {
+      if (this.busy || !this.form.invite_code.trim()) return
+      this.busy = true
+      try {
+        const { status } = (await api.joinClass(this.form)).data.data
+        this.$Message.success(status === 'active' ? '加入成功' : '申请已提交，等待审核')
+        this.joining = false
+        this.tab = status === 'active' ? 'active' : 'applications'
+        this.keyword = ''
+        await this.load()
+      } catch {
+        // 由 API 层显示错误，保留邀请码和申请资料。
+      } finally {
+        this.busy = false
       }
+    },
+    async withdraw (group) {
+      if (this.busy) return
+      try {
+        await ElMessageBox.confirm(`确认撤回「${group.name}」的入班申请？`, '撤回申请')
+        this.busy = true
+        await api.quitClass(group.id, 'pending')
+        this.$Message.success('申请已撤回')
+        await this.load()
+      } catch {
+        // 用户取消或请求失败时保持当前页面。
+      } finally {
+        this.busy = false
+      }
+    },
+    created ({ id }) {
+      this.creating = false
+      this.goClass(id)
+    },
+    goClass (id) {
+      if (this.embedded) this.$emit('open-class', id)
+      else this.$router.push({ name: 'class-home', params: { classId: String(id) } })
     }
   }
 }
 </script>
 
 <style lang="less" scoped>
-.class-list-page {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 15px 20px 40px;
-  font-size: 16px;
-  // 卡片统一圆角
-  :deep(.ivu-card) { border-radius: 12px; }
+
+.tabs .search { margin-left: auto; }
+.tabs span { font-size: 12px; margin-left: 3px; }
+.class-grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); }
+.group-card {
+  display: flex; flex-direction: column; min-width: 0;
+  padding: 19px 20px 15px; background: white; border-radius: 12px; border: 1px solid var(--line);
+  box-shadow: 0 3px 12px rgba(30, 58, 110, .035);
+  h3 { margin: 18px 0 7px; }
+  .meta-row { margin-bottom: 20px; font-size: 13px; overflow-wrap: anywhere; }
+  footer { margin-top: auto; border-top: 1px solid var(--line); padding-top: 13px; font-size: 13px; }
+  b { color: var(--ink); letter-spacing: 1px; }
+  .badge { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 }
-.page-header {
-  margin: 14px 0;
-  h2 { margin-bottom: 6px; font-size: 24px; }
-  .sub { color: #808695; font-size: 15px; }
-}
-.create-card { margin-bottom: 16px; }
-.class-grid { margin-top: 4px; }
-.class-card {
-  cursor: pointer;
-  transition: box-shadow .2s;
-  &:hover { box-shadow: 0 4px 16px rgba(0, 0, 0, .12); }
-  h3 { font-size: 20px; margin-bottom: 8px; }
-  .meta { color: #808695; font-size: 14px;
-    .member-badge { margin-left: 10px; &.teacher { margin-left: 10px; } } }
-  .desc { font-size: 15px; color: #515a6e; max-height: 44px; overflow: hidden; margin: 10px 0; }
-  .invite { font-size: 14px; color: #2d8cf0; b { letter-spacing: 1px; } }
-}
-.empty { text-align: center; padding: 60px 0; color: #808695; p { margin-top: 10px; font-size: 16px; } }
+.join-form { display: grid; gap: 16px; }
+.join-form label { display: grid; gap: 6px; }
+.join-form > div { display: flex; gap: 10px; justify-content: flex-end; }
+@media (max-width: 650px) { .tabs .search { margin: 8px 0 12px; width: 100%; } }
 </style>
