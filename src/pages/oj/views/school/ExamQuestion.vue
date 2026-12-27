@@ -2,22 +2,22 @@
   <article class="paper-question">
     <h3>{{ label }}{{ typeName(question) }} · {{ question.bank_question ? question._id : question.title }}<span v-if="score" class="badge">{{ score }} 分</span></h3>
     <template v-if="question.bank_question">
-      <p class="answer-text">{{ question.description }}</p>
-      <p v-for="c in question.choices" :key="c.key" class="answer-text">{{ c.key }}. {{ c.text }}</p>
+      <p v-katex class="answer-text">{{ question.description }}</p>
+      <p v-katex v-for="c in question.choices" :key="c.key" class="answer-text">{{ c.key }}. {{ c.text }}</p>
     </template>
     <template v-else>
       <p class="muted">{{ question.time_limit }} ms　{{ question.memory_limit }} MB　{{ question.languages.join(' / ') }}</p>
       <template v-for="part in sections" :key="part.key">
         <section v-if="question[part.key]">
           <h4>{{ part.label }}</h4>
-          <div v-html="question[part.key]"></div>
+          <div v-html="processMathContent(question[part.key])"></div>
         </section>
       </template>
       <div v-for="(sample, i) in question.samples" :key="i" class="samples">
         <div><h4>样例输入 {{ i + 1 }}</h4><pre>{{ sample.input }}</pre></div>
         <div><h4>样例输出 {{ i + 1 }}</h4><pre>{{ sample.output }}</pre></div>
       </div>
-      <section v-if="question.hint"><h4>提示</h4><div v-html="question.hint"></div></section>
+      <section v-if="question.hint"><h4>提示</h4><div v-html="processMathContent(question.hint)"></div></section>
       <template v-if="['function', 'fill_blank'].includes(question.problem_type)">
         <section v-for="lang in question.languages" :key="lang">
           <h4>{{ lang }} 模板</h4><pre>{{ (question.template_parts?.[lang]?.prepend || '') + question.template[lang] + (question.template_parts?.[lang]?.append || '') }}</pre>
@@ -34,10 +34,11 @@
 </template>
 
 <script>
+import { processMathContent } from '@oj/components/problemMath'
 import { typeName } from './examPlan'
 export default {
   methods: {
-    typeName,
+    typeName, processMathContent,
     format (v) {
       if (!Array.isArray(v)) return v
       return this.question.problem_type === 'fill_blank' ? v.map((s, i) => (i + 1) + '. ' + (s || '未填')).join('\n') : v.join('、')

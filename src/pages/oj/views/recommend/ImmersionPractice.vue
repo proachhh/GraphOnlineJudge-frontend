@@ -70,8 +70,9 @@
                   <span class="problem-title-id">#{{ currentProblem._id }}.</span>
                   <span class="problem-title-text">{{ cleanTitle(currentProblem.title) }}</span>
                   <span class="diff-tag" :class="diffClass">{{ diffLabel }}</span>
+                <ProblemTools v-model:size="statementSize" :problem-id="currentProblem.id" />
                 </div></template>
-                <div id="problem-content" class="markdown-body">
+                <div id="problem-content" :style="{ fontSize: statementSize + 'px' }" class="markdown-body">
                   <p class="title">{{ $t('m.Description') }}</p>
                   <p class="content" v-html="currentProblem.description"></p>
                   <p class="title">{{ $t('m.Input') }}</p>
@@ -185,35 +186,8 @@
               <div class="q-splitter q-splitter-h" @mousedown="startRowResize('right', $event)"></div>
 
               <Card class="q-card q-br" dis-hover :padding="20">
-                <div class="self-test-section">
-                  <div class="self-test-head">
-                    <p class="self-test-label">{{ $t('m.Self_Test') }}</p>
-                    <Button type="primary" :loading="selfTesting" @click="runSelfTest">
-                      {{ $t('m.Self_Test') }}
-                    </Button>
-                  </div>
-                  <div class="self-test-row">
-                    <div class="self-test-left">
-                      <p class="self-test-col-title">{{ $t('m.Self_Test_Input') }}</p>
-                      <textarea v-model="selfTestInput" rows="5"
-                                :placeholder="$t('m.Self_Test_Placeholder')"
-                                class="self-test-textarea"></textarea>
-                    </div>
-                    <div class="self-test-right">
-                      <p class="self-test-col-title">
-                        {{ $t('m.Self_Test_Output') }}
-                        <span v-if="selfTestResult" class="self-test-meta" :class="{ success: selfTestResult.success }">
-                          <span v-if="selfTestResult.success" class="self-test-tag self-test-tag-success">{{ $t('m.Self_Test_Run') }} {{ $t('m.Success') }}</span>
-                          <span v-else class="self-test-tag self-test-tag-error">{{ $t('m.Error') }}</span>
-                          <span v-if="selfTestResult.success" class="meta-text">{{ $t('m.Time') }}: {{ selfTestResult.time_cost }}ms</span>
-                          <span v-if="selfTestResult.success" class="meta-text">{{ $t('m.Memory') }}: {{ (selfTestResult.memory_cost / 1024 / 1024).toFixed(2) }}MB</span>
-                        </span>
-                      </p>
-                      <pre v-if="selfTestResult" class="self-test-pre">{{ selfTestResult.output || selfTestResult.error }}</pre>
-                      <pre v-else class="self-test-pre self-test-pre-empty">{{ $t('m.Self_Test_Output_Hint') }}</pre>
-                    </div>
-                  </div>
-                </div>
+                <SelfTestCases v-if="currentProblem?.id" :key="currentProblem.id" :problem="currentProblem" :code="code"
+                               :language="toApiLanguage(language)" :font-size="statementSize" />
               </Card>
             </div>
           </div>
@@ -291,6 +265,9 @@
 </template>
 
 <script>
+import { processMathContent } from '@oj/components/problemMath'
+import SelfTestCases from '@oj/components/SelfTestCases.vue'
+import ProblemTools from '@oj/components/ProblemTools.vue'
 import api from '@oj/api'
 import { mapGetters } from 'vuex'
 import { JUDGE_STATUS } from '@/utils/constants'
@@ -303,7 +280,7 @@ const IMMERSION_PREFS_KEY = 'immersion_practice_prefs'
 
 export default {
   name: 'ImmersionPractice',
-  components: { CodeMirror, AICard },
+  components: { SelfTestCases, ProblemTools, CodeMirror, AICard },
   data () {
     return {
       loading: true,
@@ -313,9 +290,7 @@ export default {
       language: 'C++',
       theme: 'solarized',
       submitting: false,
-      selfTesting: false,
-      selfTestInput: '',
-      selfTestResult: null,
+      statementSize: 16,
       submissionId: '',
       statusVisible: false,
       resultVisible: false,
@@ -493,15 +468,14 @@ export default {
       if (!p || (!p.id && !p._id)) return
       const problemId = p._id || p.id
       this.statusVisible = false
-      this.selfTestResult = null
-      this.selfTestInput = ''
       api.getProblem(problemId).then(res => {
         const problem = res.data.data
         if (problem) {
-          this.problemList[this.currentIndex] = { ...this.problemList[this.currentIndex], ...problem }
-          if (problem.samples && problem.samples.length > 0) {
-            this.selfTestInput = problem.samples[0].input
+          if (this.currentProblem !== p) return
+          for (const field of ['description', 'input_description', 'output_description', 'hint']) {
+            problem[field] = processMathContent(problem[field])
           }
+          this.problemList[this.currentIndex] = { ...this.problemList[this.currentIndex], ...problem }
           const availableLangs = (problem.languages && problem.languages.length) ? problem.languages.sort() : ['C++']
           const savedLang = this._savedPrefs.language
           this.language = (savedLang && availableLangs.includes(savedLang)) ? savedLang : availableLangs[0]
@@ -584,38 +558,6 @@ export default {
       const p = this.currentProblem
       const problemId = (p && (p._id || p.id)) || ''
       return { url: '/api/spark/problem-hint/stream/', body: { problem_id: problemId, hint_level: 1 } }
-    },
-    runSelfTest () {
-      if (this.code.trim() === '') {
-        this.$Message.error(this.$i18n.t('m.Code_can_not_be_empty'))
-        return
-      }
-      this.selfTestResult = null
-      this.selfTesting = true
-      api.selfTest({
-        code: this.code,
-        language: this.toApiLanguage(this.language),
-        input: this.selfTestInput
-      }).then(res => {
-        const result = res.data.data
-        if (res.data.error === null) {
-          this.selfTestResult = {
-            success: true,
-            output: result.output || '',
-            time_cost: result.time_cost || 0,
-            memory_cost: result.memory_cost || 0
-          }
-        } else {
-          this.selfTestResult = {
-            success: false,
-            error: res.data.data || res.data.error || 'Unknown error'
-          }
-        }
-        this.selfTesting = false
-      }).catch(() => {
-        this.selfTesting = false
-        this.$Message.error('Self test failed')
-      })
     },
     submitCode () {
       if (this.code.trim() === '') {
@@ -866,6 +808,7 @@ export default {
 }
 
 .problem-title-header {
+    flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1002,118 +945,6 @@ export default {
       color: #334155;
       box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.05);
     }
-  }
-}
-
-.self-test-section {
-  margin-top: 0;
-  margin-bottom: 0;
-
-  .self-test-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 10px;
-
-    .self-test-label {
-      margin-bottom: 0;
-      font-size: 1rem;
-      font-weight: 600;
-      color: #1e3a8a;
-    }
-  }
-
-  .self-test-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 20px;
-    width: 100%;
-    flex: 1 1 0;
-  }
-
-  .self-test-left,
-  .self-test-right {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .self-test-col-title {
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: #475569;
-    margin-bottom: 8px;
-    margin-top: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .self-test-meta {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    font-weight: 400;
-
-    .meta-text {
-      font-size: 11px;
-      color: #64748b;
-    }
-  }
-
-  .self-test-textarea,
-  .self-test-pre {
-    width: 100%;
-    margin: 0;
-    padding: 8px;
-    background: #f8fafc;
-    border: 2px solid #e2e8f0;
-    border-radius: 10px;
-    font-family: 'Courier New', monospace;
-    font-size: 13px;
-    line-height: 1.6;
-    color: #334155;
-    outline: none;
-    resize: none;
-    flex: 1 1 0;
-    min-height: 0;
-    max-height: none;
-    overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-all;
-    box-sizing: border-box;
-
-    &::placeholder {
-      color: #94a3b8;
-    }
-  }
-
-  .self-test-pre-empty {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #94a3b8;
-  }
-
-  .self-test-tag {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 3px;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.5;
-  }
-
-  .self-test-tag-success {
-    background: #19be6b;
-    color: #fff;
-  }
-
-  .self-test-tag-error {
-    background: #ed4014;
-    color: #fff;
   }
 }
 
@@ -1330,6 +1161,10 @@ export default {
       }
     }
   }
+}
+#problem-content.markdown-body {
+  .content, .content :deep(p), .sample pre { font-size: inherit !important; }
+  .sample pre { font-family: Consolas, "Liberation Mono", monospace !important; line-height: 1.6; }
 }
 </style>
 
@@ -1609,13 +1444,7 @@ export default {
       overflow-y: auto;
     }
 
-    .self-test-section {
-      flex: 1 1 0;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-      margin: 0;
-    }
+
   }
 }
 

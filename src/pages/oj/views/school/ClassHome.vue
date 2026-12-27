@@ -180,7 +180,7 @@ export default {
   methods: {
     goBack () {
       if (this.embedded) this.$emit('back')
-      else this.$router.push({ name: 'class-list' })
+      else this.$router.push({ name: 'class-list', query: { list: '1' } })
     },
     async loadGroup () {
       const request = ++this.detailRequest

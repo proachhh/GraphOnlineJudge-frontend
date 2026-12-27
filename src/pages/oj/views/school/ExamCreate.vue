@@ -65,6 +65,11 @@
             <label>套卷数量<select :value="form.paper_count" @change="changeCount">
               <option v-for="n in 10" :key="n" :value="n">{{ n }} 套</option>
             </select><small>多套试卷需总分相同，首次入场随机分配。</small></label>
+            <label>退出作答策略<select v-model="form.exit_policy">
+              <option value="allow">允许暂时离开，计时继续</option>
+              <option value="block">禁止暂时离开</option>
+              <option value="submit">退出自动交卷</option>
+            </select><small>退出自动交卷仅在学生确认退出时生效。断网、切屏或刷新不会交卷。</small></label>
             <div class="wide checks">
               <label v-for="opt in switches" :key="opt.key">
                 <input v-model="form[opt.key]" type="checkbox" :disabled="opt.key === 'real_time_rank' && (homework || !form.show_verdict)" @change="changeType" />
@@ -101,6 +106,7 @@
               <dt>开放时间</dt><dd>{{ range }} <span v-if="form.late_deadline">（可迟交至 {{ fmt(form.late_deadline) }}）</span></dd>
               <dt>试卷构成</dt><dd>{{ totals.map((score, i) => '第 ' + (i + 1) + ' 套　' + count(i + 1) + ' 题 / ' + score + ' 分').join('　·　') }}</dd>
               <dt>作答限制</dt><dd>{{ form.duration_minutes ? form.duration_minutes + ' 分钟' : '时段内不限时' }} · {{ form.max_submissions ? '编程限提交 ' + form.max_submissions + ' 次' : '不限提交次数' }}</dd>
+              <dt>退出作答</dt><dd>{{ {allow: '允许暂时离开', block: '禁止暂时离开', submit: '退出自动交卷'}[form.exit_policy] }}</dd>
               <dt>考试设置</dt><dd>{{ switches.map(o => form[o.key] ? o.name : o.off).join(' · ') }}</dd>
               <dt>考生卷面</dt><dd>{{ form.shuffle_questions ? '随机题序' : '固定题序' }} · {{ form.shuffle_choices ? '随机选项' : '固定选项' }}</dd>
               <dt>公布成绩</dt><dd>{{ form.manual_release ? '教师手动公布' : fmt(form.score_public_time) || '最终截止且阅卷完成后' }}</dd>
@@ -167,7 +173,7 @@ const dates = ['start_time', 'end_time', 'late_deadline', 'score_public_time']
 const initialForm = () => ({
   title: '', exam_type: 'exam', description: '', class_ids: [], start_time: '', end_time: '', late_deadline: '',
   duration_minutes: 0, rule_type: 'ACM', max_submissions: 0, score_public_time: '', manual_release: false, show_solutions: false, real_time_rank: false,
-  require_fullscreen: true, anti_switch_screen: true, show_verdict: true, allow_early_submit: false, disable_ai: true, paper_count: 1, shuffle_questions: false, shuffle_choices: false, problems: []
+  exit_policy: 'allow', require_fullscreen: true, anti_switch_screen: true, show_verdict: true, allow_early_submit: false, disable_ai: true, paper_count: 1, shuffle_questions: false, shuffle_choices: false, problems: []
 })
 
 export default {
@@ -236,7 +242,7 @@ export default {
     },
     apply (plan) {
       this.plan = plan
-      const form = { ...plan.form }
+      const form = { exit_policy: 'allow', ...plan.form }
       dates.forEach(k => { form[k] = this.fmt(form[k]).replace(' ', 'T') })
       if (!plan.exam_id) {
         form.class_ids = form.class_ids.filter(id => this.groups.some(g => g.id === id))

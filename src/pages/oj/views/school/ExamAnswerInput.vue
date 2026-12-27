@@ -4,7 +4,7 @@
       <p>{{ multi ? '可选择多项，全部选对得分。' : '请选择一项。' }}</p>
       <label v-for="c in question.choices" :key="c.key" :class="{ selected: selected(c.key) }">
         <input :type="multi ? 'checkbox' : 'radio'" name="exam-option" :checked="selected(c.key)" @change="choose(c.key)" />
-        <b>{{ c.key }}.</b> {{ c.text }}
+        <b>{{ c.key }}.</b> <span v-katex>{{ c.text }}</span>
       </label>
       <button @click="change(multi ? [] : '')">清除选择</button>
     </template>

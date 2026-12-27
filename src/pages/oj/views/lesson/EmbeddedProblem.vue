@@ -7,7 +7,8 @@
           <h1>{{ problem.title }}</h1>
           <Tag :color="getDifficultyColor(problem.difficulty)">{{ problem.difficulty }}</Tag>
         </div>
-        <div id="problem-content" class="markdown-body" v-katex>
+        <ProblemTools v-model:size="statementSize" :problem-id="problem.id" />
+        <div id="problem-content" :style="{ fontSize: statementSize + 'px' }" class="markdown-body" v-katex>
           <p class="title">{{$t('m.Description')}}</p>
           <p class="content" v-html="problem.description"></p>
 
@@ -70,31 +71,8 @@
           @changeLang="onChangeLang"
         ></CodeMirror>
         
-        <div class="self-test-section">
-          <p class="self-test-label">{{$t('m.Self_Test')}}</p>
-          <div class="self-test-row">
-            <div class="self-test-left">
-              <p class="self-test-col-title">{{$t('m.Self_Test_Input')}}</p>
-              <textarea v-model="selfTestInput" rows="5"
-                        :placeholder="$t('m.Self_Test_Placeholder')"
-                        class="self-test-textarea"></textarea>
-            </div>
-            <div class="self-test-right">
-              <p class="self-test-col-title">
-                {{$t('m.Self_Test_Output')}}
-                <span v-if="selfTestResult" class="self-test-meta" :class="{ success: selfTestResult.success }">
-                  <span v-if="selfTestResult.success" class="self-test-tag self-test-tag-success">{{$t('m.Self_Test_Run')}} {{$t('m.Success')}}</span>
-                  <span v-else class="self-test-tag self-test-tag-error">{{$t('m.Error')}}</span>
-                  <span v-if="selfTestResult.success" class="meta-text">{{$t('m.Time')}}: {{ selfTestResult.time_cost }}ms</span>
-                  <span v-if="selfTestResult.success" class="meta-text">{{$t('m.Memory')}}: {{ (selfTestResult.memory_cost / 1024 / 1024).toFixed(2) }}MB</span>
-                </span>
-              </p>
-              <pre v-if="selfTestResult" class="self-test-pre">{{ selfTestResult.output || selfTestResult.error }}</pre>
-              <pre v-else class="self-test-pre self-test-pre-empty">{{ $t('m.Self_Test_Output_Hint') }}</pre>
-            </div>
-          </div>
-        </div>
-
+        <SelfTestCases v-if="problem?.id" :key="problem.id" :problem="problem" :code="code"
+                       :language="language" :font-size="statementSize" />
         <div class="submit-bar">
           <div class="status" v-if="statusVisible">
             <span>Status</span>
@@ -117,9 +95,6 @@
             <span v-if="submitting">Submitting</span>
             <span v-else>Submit</span>
           </Button>
-          <Button type="default" :loading="selfTesting" @click="runSelfTest" class="self-test-btn">
-            {{$t('m.Self_Test')}}
-          </Button>
         </div>
       </div>
     </div>
@@ -127,6 +102,8 @@
 </template>
 
 <script>
+import SelfTestCases from '@oj/components/SelfTestCases.vue'
+import ProblemTools from '@oj/components/ProblemTools.vue'
 import api from '@oj/api'
 import CodeMirror from '@oj/components/CodeMirror.vue'
 import storage from '@/utils/storage'
@@ -135,7 +112,7 @@ import { tagDisplayName } from '@/i18n'
 
 export default {
   name: 'EmbeddedProblem',
-  components: {
+  components: { SelfTestCases, ProblemTools,
     CodeMirror
   },
   props: {
@@ -171,9 +148,7 @@ export default {
       captchaCode: '',
       captchaSrc: '',
       result: { result: 9 },
-      selfTesting: false,
-      selfTestInput: '',
-      selfTestResult: null
+      statementSize: 16
     }
   },
   computed: {
@@ -208,9 +183,6 @@ export default {
         this.problem.hint = this.processMathContent(this.problem.hint)
         this.problem.languages = this.problem.languages.sort()
         
-        if (this.problem.samples && this.problem.samples.length > 0) {
-          this.selfTestInput = this.problem.samples[0].input
-        }
         
         let problemCode = storage.get(buildProblemCodeKey(this.problem._id, null))
         if (problemCode) {
@@ -315,38 +287,6 @@ export default {
     },
     onCopyError (e) {
       this.$error('Failed to copy code')
-    },
-    runSelfTest () {
-      if (this.code.trim() === '') {
-        this.$error('Code can not be empty')
-        return
-      }
-      this.selfTestResult = null
-      this.selfTesting = true
-      api.selfTest({
-        code: this.code,
-        language: this.language,
-        input: this.selfTestInput
-      }).then(res => {
-        let result = res.data.data
-        if (res.data.error === null) {
-          this.selfTestResult = {
-            success: true,
-            output: result.output || '',
-            time_cost: result.time_cost || 0,
-            memory_cost: result.memory_cost || 0
-          }
-        } else {
-          this.selfTestResult = {
-            success: false,
-            error: res.data.data || res.data.error || 'Unknown error'
-          }
-        }
-        this.selfTesting = false
-      }).catch(() => {
-        this.selfTesting = false
-        this.$error('Self test failed')
-      })
     },
     processMathContent (text) {
       if (!text) return text
@@ -590,119 +530,12 @@ export default {
   padding: 16px;
   background: #f8fafc;
 
-  .self-test-section {
-    margin-top: 20px;
-    margin-bottom: 12px;
-
-    .self-test-label {
-      font-size: 1rem;
-      font-weight: 600;
-      color: #1e3a8a;
-      margin-bottom: 10px;
-      margin-top: 0;
-    }
-
-    .self-test-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      width: 100%;
-    }
-
-    .self-test-left,
-    .self-test-right {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
-
-    .self-test-col-title {
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: #475569;
-      margin-bottom: 8px;
-      margin-top: 0;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .self-test-meta {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      font-weight: 400;
-
-      .meta-text {
-        font-size: 11px;
-        color: #64748b;
-      }
-    }
-
-    .self-test-textarea,
-    .self-test-pre {
-      width: 100%;
-      margin: 0;
-      padding: 8px;
-      background: #f8fafc;
-      border: 2px solid #e2e8f0;
-      border-radius: 10px;
-      font-family: 'Courier New', monospace;
-      font-size: 13px;
-      line-height: 1.6;
-      color: #334155;
-      outline: none;
-      resize: vertical;
-      min-height: 119px;
-      max-height: 200px;
-      overflow: auto;
-      white-space: pre-wrap;
-      word-break: break-all;
-      box-sizing: border-box;
-
-      &::placeholder {
-        color: #94a3b8;
-      }
-    }
-
-    .self-test-pre-empty {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #94a3b8;
-    }
-
-    .self-test-tag {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 3px;
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 1.5;
-    }
-
-    .self-test-tag-success {
-      background: #19be6b;
-      color: #fff;
-    }
-
-    .self-test-tag-error {
-      background: #ed4014;
-      color: #fff;
-    }
-  }
-
   .submit-bar {
     display: flex;
     justify-content: space-between;
     align-items: center;
     margin-top: 12px;
 
-    .self-test-btn {
-      margin-left: 8px;
-    }
 
     .status {
       span {
@@ -714,5 +547,9 @@ export default {
       min-width: 120px;
     }
   }
+}
+#problem-content.markdown-body {
+  .content, .content :deep(p), .sample pre { font-size: inherit !important; }
+  .sample pre { font-family: Consolas, "Liberation Mono", monospace !important; line-height: 1.6; }
 }
 </style>

@@ -515,8 +515,8 @@ export default {
   updateExamPlan (data) {
     return ajax('school/exam/plan/', 'post', { data })
   },
-  finishExam (examId) {
-    return ajax('school/exam/finish/', 'post', { data: { exam_id: examId } })
+  finishExam (examId, exit = false) {
+    return ajax('school/exam/finish/', 'post', { data: { exam_id: examId, exit } })
   },
   createExam (data) {
     return ajax('school/exam/', 'post', { data })

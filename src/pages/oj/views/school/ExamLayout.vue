@@ -4,7 +4,7 @@
          :style="{gridTemplateRows: layout[side] + '% 10px minmax(0, 1fr)'}">
       <slot :name="side + 'Top'"></slot>
       <div class="grip horizontal" role="separator" tabindex="0" aria-orientation="horizontal"
-           :aria-label="side === 'left' ? '调节题面和提交记录高度' : '调节编辑器和说明高度'"
+           :aria-label="side === 'left' ? '调节题面和提交记录高度' : '调节编辑器和自测区高度'"
            :aria-valuenow="layout[side]" @pointerdown="start(side, $event)" @keydown="adjust(side, $event)"
            @dblclick="$emit('resize', side, defaults[side])"></div>
       <slot :name="side + 'Bottom'"></slot>
@@ -16,7 +16,7 @@
 </template>
 
 <script>
-export const defaults = { width: 46, left: 69, right: 79, font: 16, collapsed: false }
+export const defaults = { width: 46, left: 69, right: 69, font: 16, collapsed: false }
 
 export default {
   name: 'ExamLayout',

@@ -26,6 +26,8 @@
           </dl>
           <ul>
             <li v-if="session.require_fullscreen">须保持全屏。退出全屏会遮挡试卷并记录，计时继续。</li>
+            <li v-if="session.exit_policy === 'submit'">确认退出作答将自动交卷，交卷后无法继续。</li>
+            <li v-if="session.exit_policy === 'block'">本场不允许暂时离开。</li>
             <li v-if="session.anti_switch_screen">本场记录切屏行为。</li>
             <li v-if="session.disable_ai">作答期间禁用站内 AI。</li>
             <li>文字题自动保存，以最后同步的答案为准。编程题须点击「提交本题」才计分。</li>
@@ -34,7 +36,7 @@
         </template>
         <p v-if="error" class="warning" role="alert">{{ error }}</p>
         <div class="gate-actions">
-          <button :disabled="entering" @click="leave">返回班级</button>
+          <button v-if="!exam || ended || exam.exit_policy === 'allow'" :disabled="entering" @click="leave">返回班级</button>
           <button v-if="verifyingDeadline" class="primary" :disabled="checking || !online" @click="checkSession">重新核对</button>
           <button v-else-if="failed || session?.state === 'waiting'" class="primary" @click="checkSession">重新检查</button>
           <button v-else-if="session && !ended" class="primary" :disabled="entering || !online" @click="begin">
@@ -52,8 +54,9 @@
         <span v-else-if="unsynced.length" class="sync-label">{{ unsynced.length }} 份草稿待同步</span>
         <button class="minor" @click="layout = { ...defaults }">重置布局</button>
         <button v-if="!exam.require_fullscreen" class="minor" @click="toggleFullscreen">{{ fullscreen ? '退出全屏' : '全屏' }}</button>
-        <button :disabled="submitting" @click="exitExam">暂时离开</button>
-        <button v-if="exam.allow_early_submit" class="finish" :disabled="submitting || !online" @click="finish">提前交卷</button>
+        <button v-if="exam.exit_policy === 'submit'" class="finish" :disabled="submitting || !online" @click="finish(true)">退出并交卷</button>
+        <button v-else-if="exam.exit_policy !== 'block'" :disabled="submitting" @click="exitExam">暂时离开</button>
+        <button v-if="exam.allow_early_submit" class="finish" :disabled="submitting || !online" @click="finish()">提前交卷</button>
       </header>
       <div class="panels">
         <aside :class="{ collapsed: layout.collapsed }">
@@ -89,7 +92,7 @@
               <article v-if="problem" :key="problem.id" class="body statement" :style="{ fontSize: layout.font + 'px' }">
                 <template v-if="written">
                   <h2>{{ typeName(problem) }} · {{ problem.exam_score }} 分</h2>
-                  <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ problem.description }}</p>
+                  <p v-katex style="white-space: pre-wrap; overflow-wrap: anywhere">{{ problem.description }}</p>
                 </template>
                 <template v-else>
                 <h2>{{ problem._id }}. {{ problem.title }}</h2>
@@ -166,13 +169,17 @@
           </template>
           <template #rightBottom>
             <section class="card">
-              <header>作答说明</header>
-              <div class="body notes">
-                <p class="description">{{ exam.description }}</p>
-                <p v-if="written">文字题以最后同步的答案计分，不占用编程提交次数。简答题由教师评阅。</p>
-                <p v-else>{{ exam.rule_type === 'ACM' ? 'ACM 制，通过得满分，每次错误提交罚时 20 分钟。' : 'OI 制，按测试点得分折算。' }}</p>
-                <p v-if="!written">草稿不计分，请逐题提交。{{ exam.show_verdict ? '判题结果自动刷新。' : '成绩公布前不显示判题结果。' }}</p>
-                <p v-if="exam.require_fullscreen">退出全屏期间仍计时。{{ exam.anti_switch_screen ? '切屏也会记录。' : '' }}</p>
+              <div class="body">
+                <SelfTestCases v-if="problem && !written" :key="problem.id" :problem="problem" :code="testSource"
+                               :language="language" :disabled="blocked || !online || !activeDraft" :font-size="layout.font" />
+                <details class="notes" :open="written">
+                  <summary>{{ written ? '作答说明' : '作答说明 · 自测不计分，不占用提交次数' }}</summary>
+                  <p class="description">{{ exam.description }}</p>
+                  <p v-if="written">文字题以最后同步的答案计分，不占用编程提交次数。简答题由教师评阅。</p>
+                  <p v-else>{{ exam.rule_type === 'ACM' ? 'ACM 制，通过得满分，每次错误提交罚时 20 分钟。' : 'OI 制，按测试点得分折算。' }}</p>
+                  <p v-if="!written">草稿不计分，请逐题提交。{{ exam.show_verdict ? '判题结果自动刷新。' : '成绩公布前不显示判题结果。' }}</p>
+                  <p v-if="exam.require_fullscreen">退出全屏期间仍计时。{{ exam.anti_switch_screen ? '切屏也会记录。' : '' }}</p>
+                </details>
               </div>
             </section>
           </template>
@@ -185,6 +192,8 @@
 <script>
 import { ElMessageBox } from 'element-plus'
 import api from '@oj/api'
+import SelfTestCases from '@oj/components/SelfTestCases.vue'
+import { processMathContent } from '@oj/components/problemMath'
 import ExamAnswerInput from './ExamAnswerInput.vue'
 import { typeName } from './examPlan'
 import CodeMirror from '@oj/components/CodeMirror.vue'
@@ -193,7 +202,7 @@ import examDrafts, { readJSON, readLocal, writeLocal } from './examDrafts'
 
 export default {
   name: 'ExamPage',
-  components: { ExamAnswerInput, CodeMirror, ExamLayout },
+  components: { SelfTestCases, ExamAnswerInput, CodeMirror, ExamLayout },
   mixins: [examDrafts],
   data () {
     return {
@@ -214,6 +223,14 @@ export default {
     },
     written () { return !!this.problem?.bank_question },
     codeBlanks () { return !this.written && this.problem?.problem_type === 'fill_blank' },
+    testSource () {
+      const code = this.activeDraft?.code || ''
+      if (!this.codeBlanks) return code
+      let answers
+      try { answers = JSON.parse(code) } catch { return '' }
+      let i = 0
+      return (this.problem.template[this.language] || '').replace(/_{3,}/g, () => answers?.[i++] || '')
+    },
     writtenItems () { return this.exam.problems.filter(p => p.bank_question) },
     writtenCount () { return this.writtenItems.length },
     answeredCount () { return this.writtenItems.filter(p => p.my_submission_count).length },
@@ -252,6 +269,10 @@ export default {
   },
   beforeRouteLeave () {
     if (this.ended || !this.exam || this.leaving) return true
+    if (this.exam.exit_policy === 'block' || this.exam.exit_policy === 'submit') {
+      this.$Message.warning(this.exam.exit_policy === 'block' ? '本场不允许暂时离开' : '请使用「退出并交卷」结束作答')
+      return false
+    }
     if (this.unsynced.some(d => d.localFailed)) {
       this.$Message.warning('草稿尚未保存，请先备份代码')
       return false
@@ -440,6 +461,11 @@ export default {
       try {
         const q = (await api.getExamProblem(this.examId, p.problem_id)).data.data
         if (this.generation !== seq || q.id !== p.problem_id || this.ended) return
+        if (!q.bank_question) {
+          for (const field of ['description', 'input_description', 'output_description', 'hint']) {
+            q[field] = processMathContent(q[field])
+          }
+        }
         this.initDrafts(q)
         this.problem = q
         const saved = readLocal(this.draftKey + '_' + q.id + '_lang')
@@ -506,7 +532,7 @@ export default {
         if (d === this.activeDraft) this.onCodeChange(this.problem.template?.[this.language] || '')
       } catch { /* 取消 */ }
     },
-    async finish () {
+    async finish (exit = false) {
       if (this.submitting || this.blocked || this.ended) return
       this.submitting = true
       try {
@@ -514,19 +540,20 @@ export default {
         const blank = this.writtenCount - this.answeredCount
         const unanswered = blank && !this.unsynced.some(d => d.pid < 0) ? '还有 ' + blank + ' 道文字题未作答。' : ''
         const warning = numbers.length ? '第 ' + numbers.join('、') + ' 题有未提交的草稿。' : ''
-        await ElMessageBox.confirm(warning + unanswered + '文字题按最后同步的答案计分，编程题须提交代码。交卷后不能再次进入。', '确认提前交卷', {
-          confirmButtonText: '确认交卷', cancelButtonText: '继续作答', type: 'warning'
+        await ElMessageBox.confirm(warning + unanswered + '文字题按最后同步的答案计分，编程题须提交代码。交卷后不能再次进入。', exit ? '退出将自动交卷' : '确认提前交卷', {
+          confirmButtonText: exit ? '确认退出并交卷' : '确认交卷', cancelButtonText: '继续作答', type: 'warning'
         })
         if (this.blocked || this.ended) return
         await this.flushDrafts()
         if (this.blocked || this.ended) return
         if (this.unsynced.some(d => d.pid < 0)) return this.$Message.warning('仍有文字题未同步，请检查网络或解决作答冲突后再交卷')
-        await api.finishExam(this.examId)
+        await api.finishExam(this.examId, exit)
         this.seal('submitted')
+        if (exit) this.leave()
       } catch { /* 取消或接口错误 */ } finally { this.submitting = false }
     },
     onUnload (e) {
-      if (!this.ended && this.unsynced.some(d => d.localFailed)) {
+      if (this.exam && !this.ended && (this.exam.exit_policy !== 'allow' || this.unsynced.some(d => d.localFailed))) {
         e.preventDefault()
         e.returnValue = ''
       }

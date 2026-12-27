@@ -92,7 +92,7 @@ function category (group) {
 export default {
   name: 'ClassList',
   components: { ClassForm, ClassGrants },
-  props: { embedded: Boolean },
+  props: { embedded: Boolean, showList: Boolean },
   emits: ['open-class'],
   data () {
     return {
@@ -125,13 +125,18 @@ export default {
       return { active: '暂无班级', authorized: '暂无授权管理的班级', applications: '暂无入班申请', archived: '暂无归档班级' }[this.tab]
     }
   },
-  mounted () { this.load() },
+  mounted () { this.load(true) },
   methods: {
-    async load () {
+    async load (initial = false) {
       this.loading = true
       this.failed = false
       try {
         this.classes = (await api.getMyClasses()).data.data
+        if (initial === true && (this.embedded ? !this.showList : this.$route.name === 'class-list' && !this.$route.query.list)) {
+          const active = this.classes.filter(c => ['active', 'authorized'].includes(category(c)))
+          if (active.length === 1 && this.embedded) this.goClass(active[0].id)
+          else if (active.length === 1) this.$router.replace({ name: 'class-home', params: { classId: String(active[0].id) } })
+        }
       } catch {
         this.failed = true
       } finally {

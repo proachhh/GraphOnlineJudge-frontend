@@ -318,7 +318,7 @@
         <template v-else-if="section === 'class' && schoolEnabled">
           <ClassHome v-if="classNav && classNav.view === 'home'" :key="'home-' + classNav.classId"
                      embedded :class-id="String(classNav.classId)"
-                     :initial-tab="classNav.tab" @back="classNav = null"
+                     :initial-tab="classNav.tab" @back="classNav = { view: 'list' }"
                      @create-exam="classNav = { view: 'exam-create', classId: classNav.classId, planId: $event }"
                      @create-homework="classNav = { view: 'exam-create', classId: classNav.classId, homework: true }"
                      @open-score="(id, live) => classNav = { view: 'exam-score', examId: id, fromClassId: classNav.classId, live }" />
@@ -330,7 +330,7 @@
                      embedded :exam-id="String(classNav.examId)" :start-live="classNav.live" :class-id="classNav.fromClassId"
                      @create-exam="classNav = { view: 'exam-create', classId: classNav.fromClassId, planId: $event }"
                      @back="classNav = { view: 'home', classId: classNav.fromClassId }" />
-          <ClassList v-else embedded @open-class="classNav = { view: 'home', classId: $event }" />
+          <ClassList v-else embedded :show-list="classNav?.view === 'list'" @open-class="classNav = { view: 'home', classId: $event }" />
         </template>
 
         <!-- ===== 代码查重 ===== -->

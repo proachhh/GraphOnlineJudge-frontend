@@ -41,8 +41,9 @@
             <template #title><div class="problem-title-header">
               <span class="problem-title-id">#{{problem._id}}.</span>
               <span class="problem-title-text">{{problem.title}}</span>
+            <ProblemTools v-model:size="statementSize" :problem-id="problem.id" :contest-id="contestID" />
             </div></template>
-            <div id="problem-content" class="markdown-body">
+            <div id="problem-content" :style="{ fontSize: statementSize + 'px' }" class="markdown-body">
               <p class="title">{{$t('m.Description')}}</p>
               <p class="content" v-html=problem.description></p>
               <p class="title">{{$t('m.Input')}} <span v-if="problem.io_mode.io_mode=='File IO'">({{$t('m.FromFile')}}: {{ problem.io_mode.input }})</span></p>
@@ -194,35 +195,8 @@
           <div class="q-splitter q-splitter-h" @mousedown="startRowResize('right', $event)"></div>
 
           <Card class="q-card q-br" dis-hover :padding="20">
-            <div class="self-test-section">
-              <div class="self-test-head">
-                <p class="self-test-label">{{$t('m.Self_Test')}}</p>
-                <Button type="primary" :loading="selfTesting" @click="runSelfTest">
-                  {{$t('m.Self_Test')}}
-                </Button>
-              </div>
-              <div class="self-test-row">
-                <div class="self-test-left">
-                  <p class="self-test-col-title">{{$t('m.Self_Test_Input')}}</p>
-                  <textarea v-model="selfTestInput" rows="5"
-                            :placeholder="$t('m.Self_Test_Placeholder')"
-                            class="self-test-textarea"></textarea>
-                </div>
-                <div class="self-test-right">
-                  <p class="self-test-col-title">
-                    {{$t('m.Self_Test_Output')}}
-                    <span v-if="selfTestResult" class="self-test-meta" :class="{ success: selfTestResult.success }">
-                      <span v-if="selfTestResult.success" class="self-test-tag self-test-tag-success">{{$t('m.Self_Test_Run')}} {{$t('m.Success')}}</span>
-                      <span v-else class="self-test-tag self-test-tag-error">{{$t('m.Error')}}</span>
-                      <span v-if="selfTestResult.success" class="meta-text">{{$t('m.Time')}}: {{ selfTestResult.time_cost }}ms</span>
-                      <span v-if="selfTestResult.success" class="meta-text">{{$t('m.Memory')}}: {{ (selfTestResult.memory_cost / 1024 / 1024).toFixed(2) }}MB</span>
-                    </span>
-                  </p>
-                  <pre v-if="selfTestResult" class="self-test-pre">{{ selfTestResult.output || selfTestResult.error }}</pre>
-                  <pre v-else class="self-test-pre self-test-pre-empty">{{ $t('m.Self_Test_Output_Hint') }}</pre>
-                </div>
-              </div>
-            </div>
+            <SelfTestCases v-if="problem?.id" :key="problem.id" :problem="problem" :code="code"
+                           :language="language" :font-size="statementSize" />
           </Card>
         </div>
       </div>
@@ -305,6 +279,8 @@
 </template>
 
 <script>
+import SelfTestCases from '@oj/components/SelfTestCases.vue'
+import ProblemTools from '@oj/components/ProblemTools.vue'
 import {mapGetters, mapActions} from 'vuex'
   import {types} from '../../../../store'
   import CodeMirror from '@oj/components/CodeMirror.vue'
@@ -316,11 +292,11 @@ import {mapGetters, mapActions} from 'vuex'
   import {JUDGE_STATUS, CONTEST_STATUS, buildProblemCodeKey} from '@/utils/constants'
   import api from '@oj/api'
   import { tagDisplayName } from '@/i18n'
-  import katex from 'katex'
+  import { processMathContent } from '@oj/components/problemMath'
 
   export default {
     name: 'Problem',
-    components: {
+    components: { SelfTestCases, ProblemTools,
       CodeMirror,
       AICard,
       FillBlankWorksheet,
@@ -341,9 +317,7 @@ import {mapGetters, mapActions} from 'vuex'
         contestID: '',
         problemID: '',
         submitting: false,
-        selfTesting: false,
-        selfTestInput: '',
-        selfTestResult: null,
+        statementSize: 16,
         resultVisible: false,
         submissionDetail: { statistic_info: {}, info: {} },
         code: '',
@@ -419,91 +393,7 @@ import {mapGetters, mapActions} from 'vuex'
           body: { problem_id: this.problemID, hint_level: 1 }
         }
       },
-      processMathContent (text) {
-        if (!text) return text
-        // 去除 \r 回车符，避免渲染时产生多余换行
-        text = text.replace(/\r/g, '')
-        // 合并连续的 <br> 标签
-        text = text.replace(/(<br\s*\/?>\s*){3,}/g, '<br><br>')
-        const placeholders = []
-        text = text.replace(/\$\$([\s\S]*?)\$\$/g, (match, inner) => {
-          placeholders.push(inner)
-          return '@@LPH' + (placeholders.length - 1) + '@@'
-        })
-        text = text.replace(/\\\[([\s\S]*?)\\\]/g, (m, g1) => '$$' + g1 + '$$')
-        text = text.replace(/\\\(([\s\S]*?)\\\)/g, (m, g1) => '$' + g1 + '$')
-        text = text.replace(/(^|[^$@])\$(?!\$)([^$\n]+?)\$(?!\$|$|[0-9])/g, (m, g1, g2) => g1 + '$' + g2 + '$')
-
-        // 提取已有 $$...$$ 和 $...$ 公式到占位符，防止 ranges 逻辑重复包裹导致 $$ 块级渲染
-        const mathDelimPlaceholders = []
-        text = text.replace(/\$\$([\s\S]*?)\$\$/g, (match) => {
-          mathDelimPlaceholders.push(match)
-          return '@@MDP' + (mathDelimPlaceholders.length - 1) + '@@'
-        })
-        text = text.replace(/\$(?!\$)([^$\n]+?)\$(?!\$)/g, (match) => {
-          mathDelimPlaceholders.push(match)
-          return '@@MDP' + (mathDelimPlaceholders.length - 1) + '@@'
-        })
-
-        const tagPlaceholders = []
-        text = text.replace(/(<[^>]+>)/g, (match) => {
-          tagPlaceholders.push(match)
-          return '@@TAG' + (tagPlaceholders.length - 1) + '@@'
-        })
-
-        const knownCmds = 'times|cdot|frac|sum|int|sqrt|leq|geq|le|ge|alpha|beta|gamma|delta|pi|sigma|omega|lambda|mu|pm|to|rightarrow|Rightarrow|leftarrow|Leftarrow|leftrightarrow|Leftrightarrow|forall|exists|in|notin|subset|subseteq|supset|supseteq|cup|cap|infty|partial|nabla|approx|equiv|neq|propto|sim|dots|ldots|cdots|vdots|ddots|angle|triangle|oplus|otimes|odot|circ|text|mathbf|mathit|mathrm|dfrac|tfrac|binom|bmod|pmod|overline|underline|overrightarrow|overleftarrow|hat|tilde|bar|vec|dot|ddot|not|neg|land|lor|vdash|models|mid|parallel|perp|ast|star|diamond|bullet|div|mod|wedge|vee|bigcirc|bigtriangleup|bigtriangledown|triangleright|triangleleft|sqcap|sqcup|doublecup|doublecap|displaystyle|textstyle|lim|max|min|sup|inf|limsup|liminf|arg|deg|dim|hom|ker|Pr|det|gcd|lcm|log|ln|lg|exp|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|coth'
-        const cmdRe = new RegExp('\\\\(' + knownCmds + ')(?![a-zA-Z])', 'g')
-        const mathChars = /^[a-zA-Z0-9_\{\}\^\\,\s\.\-\+\=\<\>\|\(\)\[\]\/\'\*]+$/
-        const ranges = []
-        let m
-        while ((m = cmdRe.exec(text)) !== null) {
-          let start = m.index
-          let end = m.index + m[0].length
-          while (start > 0 && mathChars.test(text[start - 1]) && text.substring(start - 4, start) !== '@@LP') start--
-          while (end < text.length && mathChars.test(text[end]) && text.substring(end, end + 3) !== '@@') end++
-          let merged = false
-          for (let i = ranges.length - 1; i >= 0; i--) {
-            const r = ranges[i]
-            if (start <= r.end && end >= r.start) {
-              r.start = Math.min(r.start, start)
-              r.end = Math.max(r.end, end)
-              merged = true
-              break
-            }
-          }
-          if (!merged) ranges.push({ start, end })
-        }
-
-        if (ranges.length > 0) {
-          ranges.sort((a, b) => a.start - b.start)
-          let rst = ''
-          let pos = 0
-          for (const r of ranges) {
-            if (r.start > pos) rst += text.substring(pos, r.start)
-            const fragment = text.substring(r.start, r.end).trim()
-            if (fragment) rst += '$' + fragment + '$'
-            pos = r.end
-          }
-          if (pos < text.length) rst += text.substring(pos)
-          text = rst
-        }
-
-        text = text.replace(/@@TAG(\d+)@@/g, (m, idx) => tagPlaceholders[parseInt(idx)])
-        text = text.replace(/@@MDP(\d+)@@/g, (m, idx) => mathDelimPlaceholders[parseInt(idx)])
-        text = text.replace(/@@LPH(\d+)@@/g, (m, idx) => '$$' + placeholders[parseInt(idx)] + '$$')
-        // Vue3 迁移: 在字符串层直接渲染 katex(替代 DOM 后处理 auto-render),
-        // 避免挂载后替换 DOM 节点破坏 Vue3 patchBlockChildren 的 container/anchor 推导导致 insertBefore null 崩溃
-        const renderMath = (tex, displayMode) => {
-          try {
-            return katex.renderToString(tex, { displayMode, throwOnError: false })
-          } catch (e) {
-            return null
-          }
-        }
-        text = text.replace(/\$\$([\s\S]*?)\$\$/g, (m, inner) => renderMath(inner, true) || m)
-        text = text.replace(/\$(?!\$)([^$\n]+?)\$(?!\$)/g, (m, inner) => renderMath(inner, false) || m)
-        return text
-      },
+      processMathContent,
       init () {
         this.$Loading.start()
         this.contestID = this.$route.params.contestID
@@ -529,9 +419,6 @@ import {mapGetters, mapActions} from 'vuex'
             problem.languages = problem.languages.sort()
           }
 
-          if (problem.samples && problem.samples.length > 0) {
-            this.selfTestInput = problem.samples[0].input
-          }
 
           if (problem.problem_type === 'fill_blank') {
             // 编程填空题以空位内容为准，不使用本地缓存的代码
@@ -733,38 +620,6 @@ import {mapGetters, mapActions} from 'vuex'
       },
       onCopyError (e) {
         this.$error('Failed to copy code')
-      },
-      runSelfTest () {
-        if (this.code.trim() === '') {
-          this.$error(this.$i18n.t('m.Code_can_not_be_empty'))
-          return
-        }
-        this.selfTestResult = null
-        this.selfTesting = true
-        api.selfTest({
-          code: this.code,
-          language: this.language,
-          input: this.selfTestInput
-        }).then(res => {
-          let result = res.data.data
-          if (res.data.error === null) {
-            this.selfTestResult = {
-              success: true,
-              output: result.output || '',
-              time_cost: result.time_cost || 0,
-              memory_cost: result.memory_cost || 0
-            }
-          } else {
-            this.selfTestResult = {
-              success: false,
-              error: res.data.data || res.data.error || 'Unknown error'
-            }
-          }
-          this.selfTesting = false
-        }).catch(() => {
-          this.selfTesting = false
-          this.$error('Self test failed')
-        })
       },
       startColResize (e) {
         this.beginGridResize('col', e)
@@ -1073,6 +928,7 @@ import {mapGetters, mapActions} from 'vuex'
   }
 
   .problem-title-header {
+    flex-wrap: wrap;
     display: flex;
     align-items: baseline;
     gap: 10px;
@@ -1214,6 +1070,10 @@ import {mapGetters, mapActions} from 'vuex'
       }
     }
   }
+#problem-content.markdown-body {
+  .content, .content :deep(p), .sample pre { font-size: inherit !important; }
+  .sample pre { font-family: Consolas, "Liberation Mono", monospace !important; line-height: 1.6; }
+}
 </style>
 
 <style lang="less">
@@ -1486,154 +1346,6 @@ import {mapGetters, mapActions} from 'vuex'
         overflow-y: auto;
       }
 
-      .self-test-section {
-        flex: 1 1 0;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-        margin: 0;
-
-        .self-test-head {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: 10px;
-
-          .self-test-label {
-            margin-bottom: 0;
-          }
-        }
-
-        .self-test-row {
-          flex: 1 1 0;
-          min-height: 0;
-        }
-
-        .self-test-left,
-        .self-test-right {
-          flex: 1 1 0;
-          min-height: 0;
-        }
-
-        .self-test-textarea,
-        .self-test-pre {
-          flex: 1 1 0;
-          min-height: 0;
-          height: auto;
-          max-height: none;
-          resize: none;
-        }
-      }
-    }
-  }
-
-  .self-test-section {
-    margin-top: 20px;
-    margin-bottom: 12px;
-
-    .self-test-label {
-      font-size: 1rem;
-      font-weight: 600;
-      color: #1e3a8a;
-      margin-bottom: 10px;
-      margin-top: 0;
-    }
-
-    .self-test-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      width: 100%;
-    }
-
-    .self-test-left,
-    .self-test-right {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
-
-    .self-test-col-title {
-       font-size: 0.9rem;
-       font-weight: 600;
-       color: #475569;
-       margin-bottom: 8px;
-       margin-top: 0;
-       display: flex;
-       align-items: center;
-       gap: 8px;
-       flex-wrap: wrap;
-     }
-
-     .self-test-meta {
-       display: inline-flex;
-       align-items: center;
-       gap: 8px;
-       flex-wrap: wrap;
-       font-weight: 400;
-
-       .meta-text {
-         font-size: 11px;
-         color: #64748b;
-       }
-     }
-
-    .self-test-textarea,
-    .self-test-pre {
-      width: 100%;
-      margin: 0;
-      padding: 8px;
-      background: #f8fafc;
-      border: 2px solid #e2e8f0;
-      border-radius: 10px;
-      font-family: 'Courier New', monospace;
-      font-size: 13px;
-      line-height: 1.6;
-      color: #334155;
-      outline: none;
-      resize: vertical;
-      min-height: 119px;
-      max-height: 200px;
-      overflow: auto;
-      white-space: pre-wrap;
-      word-break: break-all;
-      box-sizing: border-box;
-
-      &::placeholder {
-        color: #94a3b8;
-      }
-    }
-
-    .self-test-pre-empty {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #94a3b8;
-    }
-
-    .self-test-output-box {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .self-test-tag {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 3px;
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 1.5;
-    }
-
-    .self-test-tag-success {
-      background: #19be6b;
-      color: #fff;
-    }
-
-    .self-test-tag-error {
-      background: #ed4014;
-      color: #fff;
     }
   }
 
