@@ -3,6 +3,7 @@
 </template>
 
 <script>
+  import { markRaw } from 'vue'
   import Simditor from 'tar-simditor'
   import 'tar-simditor/styles/simditor.css'
   import 'tar-simditor-markdown'
@@ -11,12 +12,14 @@
 
   export default {
     name: 'Simditor',
+    compatConfig: { COMPONENT_V_MODEL: false },
+    emits: ['update:modelValue', 'change'],
     props: {
       toolbar: {
         type: Array,
         default: () => ['title', 'bold', 'italic', 'underline', 'fontScale', 'color', 'ol', 'ul', '|', 'blockquote', 'code', 'link', 'table', 'image', 'uploadfile', 'hr', '|', 'indent', 'outdent', 'alignment', '|', 'markdown']
       },
-      value: {
+      modelValue: {
         type: String,
         default: ''
       }
@@ -24,11 +27,12 @@
     data () {
       return {
         editor: null,
-        currentValue: this.value
+        currentValue: '',
+        settingValue: false
       }
     },
     mounted () {
-      this.editor = new Simditor({
+      this.editor = markRaw(new Simditor({
         textarea: this.$refs.editor,
         toolbar: this.toolbar,
         pasteImage: true,
@@ -43,17 +47,36 @@
         allowedStyles: {
           span: ['color']
         }
-      })
-      this.editor.on('valuechanged', (e, src) => {
-        this.currentValue = this.editor.getValue()
-      })
-      this.editor.on('decorate', (e, src) => {
-        this.currentValue = this.editor.getValue()
-      })
-
-      this.editor.setValue(this.value)
+      }))
+      this.setContent(this.modelValue)
+      this.editor.on('valuechanged', this.onContentChange)
+      // Markdown 模式转换后仅触发 decorate。
+      this.editor.on('decorate', this.onContentChange)
+    },
+    beforeUnmount () {
+      this.editor?.destroy()
+      this.editor = null
     },
     methods: {
+      setContent (value) {
+        if (!this.editor) return
+        // setValue 会触发编辑事件。回填时保留原 HTML，避免格式化结果覆盖未修改的字段。
+        this.settingValue = true
+        try {
+          this.editor.setValue(value || '')
+          this.currentValue = this.editor.getValue()
+        } finally {
+          this.settingValue = false
+        }
+      },
+      onContentChange () {
+        if (this.settingValue || !this.editor) return
+        const html = this.editor.getValue()
+        if (html === this.currentValue) return
+        this.currentValue = html
+        this.$emit('update:modelValue', html)
+        this.$emit('change', html)
+      },
       parseLatex () {
         const el = this.editor.body
         const html = el.innerHTML
@@ -132,17 +155,8 @@
       }
     },
     watch: {
-      'value' (val) {
-        if (this.currentValue !== val) {
-          this.currentValue = val
-          this.editor.setValue(val)
-        }
-      },
-      'currentValue' (newVal, oldVal) {
-        if (newVal !== oldVal) {
-          this.$emit('change', newVal)
-          this.$emit('input', newVal)
-        }
+      modelValue (val) {
+        if (this.currentValue !== val) this.setContent(val)
       }
     }
   }
