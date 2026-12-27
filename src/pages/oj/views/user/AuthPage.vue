@@ -84,11 +84,11 @@
                   <template #prepend><Icon type="ios-bulb-outline"></Icon></template>
                 </Input>
               </div>
-              <div class="oj-captcha-img">
-                <Tooltip content="Click to refresh" placement="top">
-                  <img :src="captchaSrc" @click="getCaptchaSrc"/>
-                </Tooltip>
-              </div>
+              <button type="button" class="oj-captcha-img" title="点击刷新验证码"
+                      aria-label="刷新验证码" :disabled="captchaLoading" @click="getCaptchaSrc">
+                <img v-if="captchaSrc" :src="captchaSrc" alt="图形验证码" @error="captchaSrc = ''"/>
+                <span v-else>{{ captchaLoading ? '加载中…' : '点击重试' }}</span>
+              </button>
             </div>
           </FormItem>
           <div class="agreement-row">
@@ -168,6 +168,7 @@
         agreed: false,
         agreementVisible: false,
         captchaSrc: '',
+        captchaLoading: false,
         formLogin: { username: '', password: '', tfa_code: '' },
         formRegister: { username: '', password: '', passwordAgain: '', email: '', captcha: '' },
         ruleLogin: {
@@ -218,15 +219,30 @@
         return new Date().getFullYear()
       }
     },
-    mounted () {
-      if (this.mode === 'register') this.getCaptchaSrc()
+    watch: {
+      // 登录和注册共用组件，路由切换时不会重新挂载。
+      mode: {
+        immediate: true,
+        handler (mode) {
+          if (mode === 'register') this.getCaptchaSrc()
+        }
+      }
     },
     methods: {
       ...mapActions(['changeModalStatus', 'getProfile']),
-      getCaptchaSrc () {
-        api.getCaptcha().then(res => {
+      async getCaptchaSrc () {
+        if (this.captchaLoading) return
+        this.captchaLoading = true
+        this.formRegister.captcha = ''
+        this.captchaSrc = ''
+        try {
+          const res = await api.getCaptcha()
           this.captchaSrc = res.data.data
-        })
+        } catch {
+          this.captchaSrc = ''
+        } finally {
+          this.captchaLoading = false
+        }
       },
       goLogin () { this.$router.push('/login') },
       goRegister () { this.$router.push('/register') },
@@ -256,7 +272,6 @@
             this.$router.push('/login')
           }, _ => {
             this.getCaptchaSrc()
-            this.formRegister.captcha = ''
             this.btnRegisterLoading = false
           })
         })
@@ -417,8 +432,13 @@
     display: flex;
     gap: 10px;
     align-items: center;
-    .oj-captcha-code { flex: 1; }
-    .oj-captcha-img img {
+    .oj-captcha-code { flex: 1; min-width: 0; }
+    .oj-captcha-img {
+      flex: 0 0 112px;
+      padding: 0;
+      background: #fff;
+      color: #2563eb;
+      img { display: block; width: 100%; height: 100%; object-fit: contain; }
       height: 46px;
       border-radius: 10px;
       cursor: pointer;
