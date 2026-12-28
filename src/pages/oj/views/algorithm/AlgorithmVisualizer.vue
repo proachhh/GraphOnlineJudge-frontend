@@ -3,6 +3,7 @@
     <!-- 顶部标题栏 -->
     <div class="viz-header">
       <div class="header-left">
+        <WorkspaceActions />
         <Icon type="ios-flask" size="22" class="header-icon" />
         <span class="header-title">算法可视化实验室</span>
         <span class="header-sub">Algorithm Visualizer</span>
@@ -22,6 +23,10 @@
     <div class="viz-body">
       <!-- 左：算法选择 -->
       <div class="algo-sidebar">
+        <div class="algo-search">
+          <input type="search" aria-label="搜索算法" placeholder="搜索算法" v-model.trim="filter">
+        </div>
+        <div v-if="!categories.length" class="empty">未找到匹配的算法</div>
         <div class="sidebar-section" v-for="cat in categories" :key="cat.key">
           <div class="cat-title">{{ cat.name }}</div>
           <div
@@ -40,33 +45,29 @@
           </div>
         </div>
 
-        <!-- 数据设置 -->
-        <div class="sidebar-section data-section" v-if="currentAlgo">
-          <div class="cat-title">数据设置</div>
-          <template v-if="currentAlgo.type === 'array'">
-            <Input v-model="customArray" type="textarea" :rows="2" placeholder="逗号分隔，如 5,2,8,1,9" />
-            <Button long size="small" @click="applyArray" style="margin-top: 6px;">应用数组</Button>
-            <Button long size="small" @click="randomArray" style="margin-top: 4px;">随机生成</Button>
-            <div v-if="needsTarget" style="margin-top: 8px;">
-              <label class="input-label">查找目标</label>
-              <InputNumber v-model="targetValue" size="small" style="width:100%" />
-            </div>
-          </template>
-          <template v-else-if="currentAlgo.type === 'graph' && currentKey !== 'topologicalSort' && currentKey !== 'kruskal'">
-            <label class="input-label">起始节点</label>
-            <Select v-model="startNode" size="small" style="width:100%">
-              <Option v-for="n in graphNodes" :key="n" :value="n">{{ n }}</Option>
-            </Select>
-            <Button long size="small" @click="applyGraph" style="margin-top: 6px;">应用</Button>
-          </template>
-          <template v-else>
-            <div class="preset-hint">使用预设数据演示</div>
-          </template>
-        </div>
       </div>
 
-      <!-- 中：可视化区 -->
       <div class="viz-main">
+        <form v-if="usesArray" class="viz-inputs" @submit.prevent="applyArray">
+          <label class="array-input">数组
+            <input v-model="customArray" placeholder="输入 1 至 15 个数，逗号分隔">
+          </label>
+          <label v-if="needsTarget">目标
+            <input type="number" step="any" v-model.number="targetValue">
+          </label>
+          <button type="submit">应用</button>
+          <button type="button" @click="randomArray">随机生成</button>
+        </form>
+        <div class="viz-inputs" v-else-if="currentAlgo.type === 'graph' && !['topologicalSort', 'kruskal'].includes(currentKey)">
+          <label>起始节点
+            <select v-model="startNode" @change="applyGraph">
+              <option v-for="n in graphNodes" :key="n" :value="n">{{ n }}</option>
+            </select>
+          </label>
+          <span v-if="['dijkstra', 'bellmanFord'].includes(currentKey)">节点下方为起点到该点的当前距离</span>
+          <span v-if="currentKey === 'prim'">节点下方为接入生成树的最小边权</span>
+        </div>
+        <div class="input-error" role="alert" v-if="inputError">{{ inputError }}</div>
         <div class="viz-canvas" ref="chartContainer" v-show="!isTableType"></div>
         <div class="viz-table-container" v-show="isTableType">
           <div class="table-scroll" v-if="currentTable">
@@ -86,7 +87,13 @@
             </table>
           </div>
         </div>
-        <div class="step-desc-bar" v-if="currentStepData" :key="'step-' + currentStep">
+        <div class="frame-info">
+          <span v-for="(color, label) in legend" :key="label"><i :style="{background:color}"></i>{{ label }}</span>
+          <span v-for="item in frameInfo" :key="item">{{ item }}</span>
+        </div>
+        <input type="range" class="step-seek" aria-label="演示进度" :min="0" :max="steps.length - 1"
+          :value="currentStep" @input="seek($event.target.value)">
+        <div class="step-desc-bar" v-if="currentStepData">
           <Icon type="ios-information-circle" class="desc-icon" />
           <span class="desc-text">{{ currentStepData.desc }}</span>
         </div>
@@ -147,9 +154,12 @@
 </template>
 
 <script>
+import WorkspaceActions from '@oj/components/WorkspaceActions.vue'
 import { markRaw } from 'vue'
 import * as echarts from 'echarts'
 import { ALGORITHMS, CATEGORIES, DEFAULT_GRAPH, DAG_GRAPH } from './algorithms'
+
+const DEFAULT_ARRAY = '5,2,8,1,9,3,7,4,6'
 
 const COLORS = {
   default: '#5b8def',
@@ -184,14 +194,22 @@ const STAT_LABELS = {
   maxValue: '最大价值',
   lcsLength: 'LCS长度',
   stack: '栈深',
-  k: '中间k'
+  k: '中间点',
+  sum: '当前和',
+  best: '最大和',
+  coins: '硬币数',
+  lisLength: 'LIS 长度',
+  edits: '编辑距离',
+  round: '轮次'
 }
 
 export default {
   name: 'AlgorithmVisualizer',
+  components: { WorkspaceActions },
   data () {
     return {
-      categories: CATEGORIES,
+      filter: '',
+      inputError: '',
       currentKey: 'bubbleSort',
       steps: [],
       currentStep: 0,
@@ -199,10 +217,10 @@ export default {
       speed: 5,
       playTimer: null,
       chart: null,
-      customArray: '5,2,8,1,9,3,7,4,6',
+      customArray: DEFAULT_ARRAY,
       targetValue: 6,
       startNode: 'A',
-      graphData: DEFAULT_GRAPH
+      graphData: markRaw(DEFAULT_GRAPH)
     }
   },
   computed: {
@@ -213,7 +231,35 @@ export default {
       return this.currentStepData.stats
     },
     isTableType () { return this.currentAlgo && this.currentAlgo.type === 'table' },
-    needsTarget () { return this.currentKey === 'binarySearch' || this.currentKey === 'linearSearch' || this.currentKey === 'interpolationSearch' },
+    categories () { return CATEGORIES.filter(cat => this.algorithmsByCategory(cat.key).length) },
+    usesArray () { return this.currentAlgo.type === 'array' || this.currentAlgo.customInput },
+    needsTarget () { return this.currentAlgo.category === 'search' },
+    legend () {
+      if (this.isTableType) return { 当前格: '#f59e0b', 依赖格: '#93b4ef', 匹配或结果: '#10b981' }
+      if (this.currentAlgo.type === 'graph') {
+        if (['prim', 'kruskal'].includes(this.currentKey)) return { 考察边: COLORS.edge, 树边: COLORS.mstEdge }
+        if (this.currentKey === 'bellmanFord') return { 当前起点: COLORS.current, 当前终点: COLORS.visiting }
+        return { 当前: COLORS.current, 已处理: COLORS.visited, 考察中: COLORS.visiting }
+      }
+      if (this.needsTarget) return { 比较: COLORS.compare, 已排除: COLORS.eliminate, [this.currentKey === 'lowerBound' ? '边界' : '命中']: this.currentKey === 'lowerBound' ? COLORS.pivot : COLORS.found }
+      if (this.currentKey === 'maxSubarray') return { 当前: COLORS.compare, 最优区间: COLORS.sorted }
+      if (this.currentKey === 'nextGreater') return { 比较: COLORS.compare, 栈内: COLORS.pivot }
+      const legend = { 比较: COLORS.compare, 有序: COLORS.sorted }
+      if (['insertionSort', 'shellSort', 'mergeSort', 'countingSort'].includes(this.currentKey)) legend.写入 = COLORS.set
+      else legend.交换 = COLORS.swap
+      const marker = { quickSort: '基准', mergeSort: '分割点', selectionSort: '最小值', insertionSort: '待插入' }[this.currentKey]
+      if (marker) legend[marker] = COLORS.pivot
+      return legend
+    },
+    frameInfo () {
+      const h = this.currentStepData?.highlight || {}
+      const labels = { queue: '队列', stack: this.currentKey === 'nextGreater' ? '栈内下标' : '调用栈',
+        result: this.currentKey === 'mergeSort' ? '合并缓冲区' : '结果', held: '暂存', gap: '间隔',
+        target: '目标', found: '命中下标', boundary: '插入位置' }
+      if (['dfs', 'bfs', 'topologicalSort'].includes(this.currentKey)) labels.visited = '访问顺序'
+      return Object.keys(labels).filter(key => h[key] != null).map(key =>
+        labels[key] + ' ' + (Array.isArray(h[key]) ? '[' + h[key].join(', ') + ']' : h[key]))
+    },
     currentTable () {
       if (!this.currentStepData || !this.currentStepData.table) return null
       return this.currentStepData.table
@@ -227,22 +273,34 @@ export default {
     speed () {
       if (this.playing) { this.stopPlay(); this.startPlay() }
     },
-    currentStep () { this.renderStep(false) }
+    currentStep () {
+      this.$nextTick(() => {
+        if (!this.$refs.chartContainer) return
+        this.renderStep(false)
+        this.$el.querySelector('.code-line.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        this.$el.querySelector('.dp-cell.current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      })
+    }
   },
   mounted () {
     this.$nextTick(() => {
-      this.initChart()
+      if (!this.$refs.chartContainer) return
+      this.observer = new ResizeObserver(() => this.handleResize())
+      this.observer.observe(this.$refs.chartContainer)
       this.selectAlgo(this.currentKey)
     })
-    window.addEventListener('resize', this.handleResize)
   },
   beforeUnmount () {
     this.stopPlay()
-    window.removeEventListener('resize', this.handleResize)
+    this.observer?.disconnect()
     if (this.chart) { this.chart.dispose(); this.chart = null }
   },
   methods: {
-    algorithmsByCategory (cat) { return Object.values(ALGORITHMS).filter(a => a.category === cat) },
+    algorithmsByCategory (cat) {
+      return Object.values(ALGORITHMS).filter(a => a.category === cat &&
+        (a.name + a.key).toLowerCase().includes(this.filter.toLowerCase()))
+    },
+    seek (value) { this.stopPlay(); this.currentStep = Number(value) },
     statLabel (key) { return STAT_LABELS[key] || key },
     initChart () {
       if (this.chart) return
@@ -255,10 +313,23 @@ export default {
     },
     selectAlgo (key) {
       this.stopPlay()
-      this.currentKey = key
       const algo = ALGORITHMS[key]
-      const input = this.buildInput(algo)
-      this.steps = algo.run(input)
+      this.inputError = ''
+      try {
+        this.steps = markRaw(algo.run(this.buildInput(algo)))
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error
+        if (key === this.currentKey) {
+          this.inputError = error.message
+          return
+        }
+        // 切换到有特殊输入限制的演示时，仍需提供可编辑的输入框。
+        this.inputError = error.message + '，本次使用示例数据'
+        this.customArray = DEFAULT_ARRAY
+        if (!Number.isFinite(this.targetValue)) this.targetValue = 6
+        this.steps = markRaw(algo.run(this.buildInput(algo)))
+      }
+      this.currentKey = key
       this.currentStep = 0
       if (!this.isTableType) {
         this.$nextTick(() => {
@@ -269,10 +340,9 @@ export default {
       }
     },
     buildInput (algo) {
-      if (algo.type === 'array') {
-        const arr = this.parseArray(this.customArray)
-        if (this.needsTarget) return { array: arr, target: this.targetValue }
-        return { array: arr }
+      if (algo.type === 'array' || algo.customInput) {
+        if (algo.category === 'search' && !Number.isFinite(this.targetValue)) throw new RangeError('请输入有效查找目标')
+        return { array: this.parseArray(this.customArray), target: this.targetValue }
       } else if (algo.type === 'graph') {
         if (algo.key === 'topologicalSort') return { graph: DAG_GRAPH }
         return { graph: this.graphData, start: this.startNode }
@@ -280,10 +350,13 @@ export default {
       return {}
     },
     parseArray (str) {
-      const arr = str.split(/[,，\s]+/).filter(s => s).map(Number).filter(n => !isNaN(n))
-      return arr.length > 0 ? arr.slice(0, 15) : [5, 2, 8, 1, 9]
+      const arr = str.split(/[,，\s]+/).filter(Boolean).map(Number)
+      if (!arr.length || arr.length > 15 || arr.some(n => !Number.isFinite(n) || Math.abs(n) > 1000000)) {
+        throw new RangeError('请输入 1 至 15 个绝对值不超过 1000000 的数字，使用逗号或空格分隔')
+      }
+      return arr
     },
-    applyArray () { if (this.currentAlgo.type === 'array') this.selectAlgo(this.currentKey) },
+    applyArray () { this.selectAlgo(this.currentKey) },
     randomArray () {
       const n = 8 + Math.floor(Math.random() * 5)
       const arr = []
@@ -293,7 +366,7 @@ export default {
     },
     applyGraph () { if (this.currentAlgo.type === 'graph') this.selectAlgo(this.currentKey) },
     tableCellClass (ri, ci) {
-      const h = this.currentStepData && this.currentStepData.highlight
+      const h = this.currentTable?.highlight
       if (!h) return ''
       const classes = []
       if (h.row === ri && h.col === ci) classes.push('current')
@@ -312,11 +385,13 @@ export default {
       const step = this.currentStepData
       const h = step.highlight || {}
       const data = step.array.map((val, idx) => {
-        let color = COLORS.default
+        const range = h.range || [h.left, h.right]
+        let color = idx < range[0] || idx > range[1] ? COLORS.eliminate : COLORS.default
+        if (h.stack?.includes(idx)) color = COLORS.pivot
         if (h.sorted && h.sorted.includes(idx)) color = COLORS.sorted
         if (h.compare && h.compare.includes(idx)) color = COLORS.compare
         if (h.swap && h.swap.includes(idx)) color = COLORS.swap
-        if (h.pivot === idx) color = COLORS.pivot
+        if (h.pivot === idx || h.split === idx) color = COLORS.pivot
         if (h.set && h.set.includes(idx)) color = COLORS.set
         if (h.found === idx) color = COLORS.found
         if (h.mid === idx) color = COLORS.mid
@@ -325,52 +400,34 @@ export default {
         if (h.heapSize !== undefined && idx >= h.heapSize && !(h.sorted && h.sorted.includes(idx))) color = COLORS.sorted
         return {
           value: val,
-          itemStyle: { color, borderRadius: [6, 6, 0, 0] },
-          label: { show: true, position: 'top', color: '#475569', fontSize: 13, fontWeight: 'bold' }
+          itemStyle: { color, borderRadius: val < 0 ? [0, 0, 5, 5] : [5, 5, 0, 0] },
+          label: { show: val != null, position: val < 0 ? 'bottom' : 'top', color: '#475569', fontSize: 13, fontWeight: 'bold' }
         }
       })
       const indices = step.array.map((_, i) => i)
       const option = {
-        grid: { top: 36, bottom: 30, left: 40, right: 24 },
+        grid: { top: 36, bottom: 46, left: 56, right: 24 },
         xAxis: {
           type: 'category', data: indices,
-          axisLine: { lineStyle: { color: '#cbd5e1' } },
-          axisLabel: { color: '#94a3b8', fontSize: 12 },
+          axisLine: { onZero: false, lineStyle: { color: '#cbd5e1' } },
+          axisLabel: { color: '#64748b', fontSize: 12, margin: step.array.some(v => v < 0) ? 25 : 10 },
           axisTick: { show: false }
         },
         yAxis: {
           show: true, axisLine: { show: false }, axisTick: { show: false },
-          axisLabel: { color: '#cbd5e1' },
+          axisLabel: { color: '#8494a8' },
           splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
-          min: 0
+          min: v => Math.min(v.min, 0), max: v => Math.max(v.max, 0)
         },
         series: [{
           type: 'bar', data, barWidth: '60%',
           animation: true,
-          animationDuration: 500,
-          animationDurationUpdate: 350,
-          animationEasing: 'cubicOut',
-          animationEasingUpdate: 'cubicOut',
-          animationDelay: idx => idx * 40,
-          animationDelayUpdate: idx => idx * 20
-        }],
-        graphic: this.targetGraphic(step)
+          barMinHeight: 2,
+          animationDuration: 160,
+          animationDurationUpdate: 130
+        }]
       }
       this.chart.setOption(option, { notMerge: fullReset })
-    },
-    targetGraphic (step) {
-      const g = []
-      const h = step.highlight || {}
-      if (h.target !== undefined) {
-        g.push({ type: 'text', right: 16, top: 8, style: { text: `目标: ${h.target}`, fill: '#1e3a8a', fontSize: 14, fontWeight: 'bold' } })
-      }
-      if (h.gap !== undefined) {
-        g.push({ type: 'text', right: 16, top: 8, style: { text: `gap = ${h.gap}`, fill: '#9b59b6', fontSize: 14, fontWeight: 'bold' } })
-      }
-      if (h.found !== undefined) {
-        g.push({ type: 'text', left: 'center', top: 8, style: { text: '✓ 命中', fill: '#19be6b', fontSize: 16, fontWeight: 'bold' } })
-      }
-      return g
     },
     renderGraphChart (fullReset) {
       const step = this.currentStepData
@@ -378,8 +435,9 @@ export default {
       const nodes = step.graph.nodes.map(n => {
         let color = COLORS.default
         let size = 42
+        if (h.visited?.includes(n.id)) color = COLORS.visited
         if (h.current === n.id) { color = COLORS.current; size = 52 }
-        if (h.visited && h.visited.includes(n.id)) color = COLORS.visited
+        if (h.inDegree) size = 56
         if (h.visiting === n.id) { color = COLORS.visiting; size = 48 }
         let label = n.id
         if (h.dist) {
@@ -413,26 +471,27 @@ export default {
         if (mstEdgeSet.has(key)) { color = COLORS.mstEdge; width = 4 }
         if (h.edge) {
           const [f, t] = h.edge
-          if ((f === e.from && t === e.to) || (t === e.from && f === e.to)) { color = COLORS.edge; width = 4 }
+          if ((f === e.from && t === e.to) || (!step.graph.directed && t === e.from && f === e.to)) { color = COLORS.edge; width = 4 }
         }
         return {
           source: e.from, target: e.to,
-          lineStyle: { color, width, curveness: 0 },
-          label: { show: e.weight > 0, formatter: String(e.weight), fontSize: 11, color: '#64748b' }
+          lineStyle: { color, width, opacity: 0.95, curveness: e.curve || 0 },
+          label: { show: e.weight != null && this.currentKey !== 'topologicalSort', formatter: String(e.weight),
+            backgroundColor: '#fff', padding: [2, 4], fontSize: 13, color: '#64748b' }
         }
       })
       const option = {
         animation: true,
-        animationDuration: 600,
-        animationDurationUpdate: 400,
+        animationDuration: 180,
+        animationDurationUpdate: 130,
         animationEasing: 'cubicOut',
         animationEasingUpdate: 'cubicInOut',
         series: [{
           type: 'graph', layout: 'none', data: nodes, links,
-          roam: false, edgeSymbol: ['none', 'none'],
+          roam: false, edgeSymbol: ['none', step.graph.directed ? 'arrow' : 'none'], edgeSymbolSize: [0, 11],
           emphasis: { focus: 'adjacency' },
-          animationDuration: 600,
-          animationDurationUpdate: 400
+          animationDuration: 180,
+          animationDurationUpdate: 130
         }]
       }
       this.chart.setOption(option, { notMerge: fullReset })
@@ -448,7 +507,7 @@ export default {
       const interval = 1200 - this.speed * 100
       this.playTimer = setInterval(() => {
         if (this.currentStep < this.steps.length - 1) this.currentStep++
-        else this.stopPlay()
+        if (this.currentStep === this.steps.length - 1) this.stopPlay()
       }, interval)
     },
     stopPlay () {
@@ -469,7 +528,7 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  padding-top: 56px;
+  padding-top: var(--oj-nav-height, 56px);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -511,11 +570,13 @@ export default {
     display: flex;
     align-items: center;
     gap: 8px;
+    @media (max-width: 800px) { .header-sub, .header-icon { display: none; } }
     .header-icon { color: #ffd54f; }
     .header-title { font-size: 18px; font-weight: 700; }
     .header-sub { font-size: 12px; opacity: 0.7; margin-left: 6px; }
   }
   .header-right {
+    @media (max-width: 580px) { display: none; }
     .algo-badge {
       display: inline-flex;
       align-items: center;
@@ -551,12 +612,16 @@ export default {
 
   .sidebar-section {
     padding: 8px 12px;
-    &.data-section {
-      border-top: 1px dashed #e2e8f0;
-      margin-top: 8px;
-      padding-top: 12px;
-    }
   }
+  .algo-search {
+    position: sticky;
+    top: -8px;
+    z-index: 1;
+    padding: 8px 12px;
+    background: white;
+    input { width: 100%; }
+  }
+  .empty { text-align: center; padding: 16px 0; }
   .cat-title {
     font-size: 12px;
     color: #94a3b8;
@@ -599,23 +664,45 @@ export default {
       .algo-complexity { font-size: 11px; color: #94a3b8; }
     }
   }
-  .input-label {
-    display: block;
-    font-size: 12px;
-    color: #64748b;
-    margin-bottom: 4px;
-    margin-top: 6px;
-  }
-  .preset-hint {
-    font-size: 12px;
-    color: #94a3b8;
-    padding: 8px;
-    background: #f8fafc;
-    border-radius: 6px;
-    text-align: center;
-  }
 }
 
+.algo-search input, .viz-inputs input, .viz-inputs select, .viz-inputs button {
+  padding: 5px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: white;
+  color: #263b5b;
+  font-size: 13px;
+  min-width: 0;
+  height: 32px;
+}
+.viz-inputs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  color: #475569;
+  border-bottom: 1px solid #e2e8f0;
+  label { display: flex; align-items: center; gap: 6px; }
+  .array-input { flex: 1 1 180px; input { flex: 1; } }
+  [type=number] { width: 80px; }
+  select { min-width: 68px; }
+  button { color: #2053af; cursor: pointer; &:hover { background: #eff6ff; } }
+  button[type=submit] { color: white; background: #245bc2; border-color: #245bc2; }
+}
+.input-error { color: #bf3421; margin: 6px 16px; }
+.frame-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 6px 16px;
+  font-size: 13px;
+  color: #425675;
+  span { overflow-wrap: anywhere; }
+  i { display:inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+}
+.step-seek { margin: 4px 16px 12px; cursor: pointer; accent-color: #245bc2; }
 .viz-main {
   flex: 1;
   display: flex;
@@ -633,19 +720,22 @@ export default {
     flex: 1;
     overflow: auto;
     padding: 20px;
+    display: flex;
     .table-scroll {
-      display: inline-block;
+      margin: auto;
+      flex: none;
       min-width: 100%;
     }
     .dp-table {
+      margin: 0 auto;
       border-collapse: separate;
-      border-spacing: 3px;
-      font-size: 13px;
+      border-spacing: 4px;
+      font-size: 14px;
       th, td {
-        padding: 6px 10px;
+        padding: 10px;
         text-align: center;
         border-radius: 4px;
-        transition: all 0.3s ease;
+        transition: background-color .12s, transform .12s;
       }
       .corner { background: transparent; }
       .col-header, .row-header {
@@ -682,7 +772,7 @@ export default {
     }
   }
   .step-desc-bar {
-    height: 44px;
+    min-height: 44px;
     flex-shrink: 0;
     background: #1e293b;
     display: flex;
@@ -690,7 +780,7 @@ export default {
     padding: 0 20px;
     gap: 10px;
     border-top: 1px solid #334155;
-    animation: slideInDesc 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    overflow-wrap: anywhere;
 
     .desc-icon { color: #fbbf24; font-size: 18px; animation: pulse 0.8s ease; }
     .desc-text { color: #f1f5f9; font-size: 14px; font-weight: 500; }
@@ -808,10 +898,6 @@ export default {
   }
 }
 
-@keyframes slideInDesc {
-  from { transform: translateY(8px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
 @keyframes pulse {
   0% { transform: scale(1); }
   50% { transform: scale(1.15); }

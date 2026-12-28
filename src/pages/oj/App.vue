@@ -1,6 +1,6 @@
 <template>
-  <div>
-    <NavBar v-if="!isStandalonePage"></NavBar>
+  <div :class="{ 'focus-page': canFoldNav, 'nav-folded': navFolded }">
+    <NavBar v-if="!isStandalonePage" v-show="!navFolded"></NavBar>
     <GlobalSidebar v-if="!isStandalonePage"></GlobalSidebar>
     <div class="content-app" :class="{ 'home-page': isHomePage, 'chat-page': isChatPage, 'full-screen-page': isFullWidthPage, 'standalone-page': isStandalonePage }">
       <router-view :key="$route.name === 'exam-page' ? $route.path : undefined"></router-view>
@@ -23,12 +23,22 @@
       NavBar,
       GlobalSidebar
     },
+    provide () {
+      return {
+        workspaceMenu: {
+          isFolded: () => this.navFolded,
+          toggle: this.toggleNav
+        }
+      }
+    },
     data () {
       return {
+        preferFolded: false,
         version: process.env.VERSION
       }
     },
     created () {
+      try { this.preferFolded = localStorage.getItem('oj_nav_folded') === '1' } catch { /* 默认展开 */ }
       try {
         document.body.removeChild(document.getElementById('app-loader'))
       } catch (e) {
@@ -42,6 +52,10 @@
     },
     methods: {
       ...mapActions(['getWebsiteConfig', 'changeDomTitle']),
+      toggleNav () {
+        this.preferFolded = !this.preferFolded
+        try { localStorage.setItem('oj_nav_folded', this.preferFolded ? '1' : '0') } catch { /* 仅本次访问生效 */ }
+      },
       toggleHomeBackground () {
         const homeBg = document.getElementById('home-bg')
         if (homeBg) {
@@ -55,6 +69,10 @@
     },
     computed: {
       ...mapState(['website', 'sidebarCollapsed']),
+      canFoldNav () {
+        return this.isProblemPage || ['immersion-practice', 'algorithm-viz'].includes(this.$route.name)
+      },
+      navFolded () { return this.canFoldNav && this.preferFolded },
       isHomePage () {
         return this.$route.path === '/' || this.$route.path === '/home' || this.$route.path === '/knowledge-universe'
       },
@@ -104,9 +122,14 @@
   }
 
 
-  .content-app {
+.focus-page {
+  --oj-nav-height: 56px;
+  &.nav-folded { --oj-nav-height: 0px; }
+  > .content-app { min-height: 0; }
+}
+.content-app {
   min-height: 100vh;
-  margin-top: 56px;
+  margin-top: var(--oj-nav-height, 56px);
   padding: 0 2%;
 }
 

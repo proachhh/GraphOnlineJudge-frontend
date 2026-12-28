@@ -25,16 +25,14 @@
           </Option>
         </Select>
 
-        <span class="tool-label">字号:</span>
-        <Select :model-value="fontSize" @on-change="onFontSizeChange" class="adjust font-size-select">
-          <Option v-for="s in fontSizes" :key="s" :value="s">{{ s }}px</Option>
-        </Select>
+        <FontSizeSelect :size="fontSize" label="代码字号" @change="onFontSizeChange" />
       </div>
     </div>
     <CodemirrorEditor :value="value" :options="options" @change="onEditorCodeChange" ref="myEditor" />
   </div>
 </template>
 <script>
+  import FontSizeSelect from './FontSizeSelect.vue'
   import CodeMirror from 'codemirror'
   import CodemirrorEditor from '@/components/Codemirror.vue'
   import utils from '@/utils/utils'
@@ -65,7 +63,7 @@
 
   export default {
     name: 'CodeMirror',
-    components: { CodemirrorEditor },
+    components: { CodemirrorEditor, FontSizeSelect },
     props: {
       value: {
         type: String,
@@ -88,7 +86,6 @@
     },
     data () {
       return {
-        fontSizes: [12, 13, 14, 16, 18, 20, 24],
         fontSize: 14,
         options: {
           tabSize: 4,
@@ -115,6 +112,10 @@
         {label: this.$i18n.t('m.Material'), value: 'material'}
       ]
     },
+    beforeUnmount () {
+      this._sizeObserver?.disconnect()
+      clearTimeout(this._refreshAfterResize)
+    },
     mounted () {
       var vm = this
 
@@ -129,8 +130,20 @@
         }
       })
 
+      try {
+        const saved = Number(localStorage.getItem('oj_code_size'))
+        if (Number.isInteger(saved) && saved >= 12 && saved <= 26) vm.fontSize = saved
+      } catch { /* 使用默认字号 */ }
       vm.editor.focus()
       vm.applyFontSize()
+      // 折叠导航栏不会触发 window.resize，等布局稳定后重新测量可见代码行。
+      if (window.ResizeObserver) {
+        this._sizeObserver = new ResizeObserver(() => {
+          clearTimeout(this._refreshAfterResize)
+          this._refreshAfterResize = setTimeout(() => this.editor?.refresh(), 60)
+        })
+        this._sizeObserver.observe(vm.editor.getWrapperElement())
+      }
 
       // ---- 核心：键入后弹出补全 ----
       // 词库按 CodeMirror content_type 键控，切换语言时自动切换词库
@@ -314,6 +327,7 @@
       },
       onFontSizeChange (size) {
         this.fontSize = size
+        try { localStorage.setItem('oj_code_size', String(size)) } catch { /* 仅本页生效 */ }
         this.applyFontSize()
       },
       onLangChange (newVal) {
@@ -359,14 +373,14 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 10px;
-    margin: 5px 5px 15px 5px;
+    margin: 4px 0 10px;
 
     .tool-group {
       display: flex;
       align-items: center;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       gap: 8px;
       white-space: nowrap;
 
@@ -375,16 +389,10 @@
       }
 
       .adjust {
-        // 空间不足时下拉允许收缩，保证整组始终单行
-        width: 150px;
+        width: 120px;
         min-width: 70px;
         flex: 0 1 auto;
         margin-left: 0;
-      }
-
-      .font-size-select {
-        width: 80px;
-        min-width: 60px;
       }
     }
   }

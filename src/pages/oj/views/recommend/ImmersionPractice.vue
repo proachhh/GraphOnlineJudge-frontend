@@ -1,5 +1,6 @@
 <template>
   <div class="problem-page-root">
+    <WorkspaceActions v-if="loading || !problemList.length" class="fallback-actions" />
     <div v-if="loading" class="loading-state">
       <Spin size="large">
         <Icon type="ios-loading" size="48" class="spin-icon"></Icon>
@@ -16,47 +17,28 @@
 
     <template v-else>
       <!-- 左侧：推荐题目列表（竞赛侧栏样式） -->
-      <div class="recommend-sidebar">
-        <div class="sidebar-header">
-          <Icon type="ios-photos" size="16" />
-          <span>推荐题目</span>
-          <span class="sidebar-count">{{ problemList.length }}</span>
-        </div>
-        <div class="sidebar-list">
-          <div
-            v-for="(p, idx) in problemList"
-            :key="p._id || idx"
-            class="sidebar-item"
-            :class="{ active: idx === currentIndex, solved: p.my_status === 0 }"
-            @click="jumpTo(idx)"
-          >
-            <span class="sidebar-idx">{{ idx + 1 }}</span>
-            <span class="sidebar-ptitle" :title="(p.reason ? p.reason + ' | ' : '') + (p.title || '')">{{ cleanTitle(p.title) }}</span>
-            <Icon v-if="p.my_status === 0" type="ios-checkmark-circle" class="sidebar-solved-icon" />
-          </div>
-        </div>
-        <div class="sidebar-footer">
-          <div class="sidebar-nav-btns">
-            <Button size="small" :disabled="currentIndex <= 0" @click="prevProblem">
-              <Icon type="ios-arrow-back" /> 上一题
+      <ProblemNavigator heading="推荐题目" :problems="problemList" :active-index="currentIndex"
+                        :verdicts="verdicts" numbered show-results @select="jumpTo">
+        <template #default="{ compact }">
+          <div class="practice-buttons" :class="{ compact }">
+            <Button size="small" aria-label="上一题" title="上一题" :disabled="currentIndex <= 0" @click="prevProblem">
+              <Icon type="ios-arrow-back" /><span v-if="!compact">上一题</span>
             </Button>
-            <Button size="small" :disabled="currentIndex >= problemList.length - 1" @click="nextProblem">
-              下一题 <Icon type="ios-arrow-forward" />
+            <Button size="small" aria-label="下一题" title="下一题" :disabled="currentIndex >= problemList.length - 1" @click="nextProblem">
+              <span v-if="!compact">下一题</span><Icon type="ios-arrow-forward" />
+            </Button>
+            <Button size="small" aria-label="换一批推荐" title="换一批推荐" @click="refetch">
+              <Icon type="ios-refresh" /><span v-if="!compact">换一批推荐</span>
             </Button>
           </div>
-          <Button size="small" type="info" ghost @click="refetch" style="width: 100%; margin-top: 6px">
-            <Icon type="ios-refresh" /> 换一批推荐
-          </Button>
-        </div>
-      </div>
+        </template>
+      </ProblemNavigator>
 
       <!-- 右侧：2×2 四卡片做题区（同题目页布局） -->
       <div class="flex-container full-width-layout recommend-mode">
         <div id="problem-main">
           <div class="layout-toggle-row">
-            <div class="toggle-left">
-              <el-button icon="el-icon-arrow-left" size="small" plain @click="$router.back()">返回</el-button>
-            </div>
+            <WorkspaceActions />
             <div v-if="currentProblem.reason" class="reason-note-top">
               <span class="rn-dot"></span>
               <span>{{ currentProblem.reason }}</span>
@@ -65,7 +47,7 @@
 
           <div class="quad-grid" ref="quadGrid" :style="gridStyle">
             <div class="q-col q-col-left">
-              <Panel class="q-card q-tl" :padding="40" shadow :style="{height: leftTopHeight + '%'}">
+              <Panel class="q-card q-tl" :padding="18" shadow :style="{height: leftTopHeight + '%'}">
                 <template #title><div class="problem-title-header">
                   <span class="problem-title-id">#{{ currentProblem._id }}.</span>
                   <span class="problem-title-text">{{ cleanTitle(currentProblem.title) }}</span>
@@ -158,7 +140,7 @@
                 <div class="submit-row">
                   <div class="submit-row-left">
                     <Button type="primary" icon="ios-create" :loading="submitting" @click="submitCode"
-                            :disabled="!code.trim()">
+                            :disabled="!code.trim() || submitted || loadingProblem">
                       <span v-if="submitting">{{ $t('m.Submitting') }}</span>
                       <span v-else>{{ $t('m.Submit') }}</span>
                     </Button>
@@ -185,7 +167,7 @@
 
               <div class="q-splitter q-splitter-h" @mousedown="startRowResize('right', $event)"></div>
 
-              <Card class="q-card q-br" dis-hover :padding="20">
+              <Card class="q-card q-br" dis-hover :padding="14">
                 <SelfTestCases v-if="currentProblem?.id" :key="currentProblem.id" :problem="currentProblem" :code="code"
                                :language="toApiLanguage(language)" :font-size="statementSize" />
               </Card>
@@ -265,8 +247,12 @@
 </template>
 
 <script>
+import WorkspaceActions from '@oj/components/WorkspaceActions.vue'
 import { processMathContent } from '@oj/components/problemMath'
 import SelfTestCases from '@oj/components/SelfTestCases.vue'
+import ProblemNavigator from '@oj/components/ProblemNavigator.vue'
+import { practiceStatus } from '@oj/components/problemVerdict'
+import submissionTracking from '@oj/components/submissionTracking'
 import ProblemTools from '@oj/components/ProblemTools.vue'
 import api from '@oj/api'
 import { mapGetters } from 'vuex'
@@ -280,7 +266,8 @@ const IMMERSION_PREFS_KEY = 'immersion_practice_prefs'
 
 export default {
   name: 'ImmersionPractice',
-  components: { SelfTestCases, ProblemTools, CodeMirror, AICard },
+  mixins: [submissionTracking],
+  components: { WorkspaceActions, SelfTestCases, ProblemNavigator, ProblemTools, CodeMirror, AICard },
   data () {
     return {
       loading: true,
@@ -295,15 +282,17 @@ export default {
       statusVisible: false,
       resultVisible: false,
       submissionDetail: { statistic_info: {}, info: {} },
-      refreshTimer: null,
-      _savedPrefs: { language: '', theme: 'solarized' },
+      submitted: false,
+      result: {},
+      loadingProblem: true,
+      savedPrefs: { language: '', theme: 'solarized' },
       leftWidth: 50,
       leftTopHeight: 83,
       rightTopHeight: 74
     }
   },
   computed: {
-    ...mapGetters(['isAuthenticated']),
+    ...mapGetters(['isAuthenticated', 'profile']),
     currentProblem () {
       return this.problemList[this.currentIndex] || {}
     },
@@ -397,7 +386,7 @@ export default {
   },
   watch: {
     currentIndex () {
-      this.loadCurrentProblem()
+      if (!this.loading) this.loadCurrentProblem()
     }
   },
   created () {
@@ -414,10 +403,7 @@ export default {
   },
   beforeUnmount () {
     this._savePrefs()
-    if (this.refreshTimer) {
-      clearTimeout(this.refreshTimer)
-      this.refreshTimer = null
-    }
+    this._problemRequest = null
     window.removeEventListener('mousemove', this.onGridResize)
     window.removeEventListener('mouseup', this.endGridResize)
     window.removeEventListener('resize', this._resizeHandler)
@@ -435,11 +421,11 @@ export default {
     _restorePrefs () {
       const saved = storage.get(IMMERSION_PREFS_KEY)
       if (saved) {
-        this._savedPrefs = {
+        this.savedPrefs = {
           language: saved.language || '',
           theme: saved.theme || 'solarized'
         }
-        this.theme = this._savedPrefs.theme
+        this.theme = this.savedPrefs.theme
       }
     },
     _savePrefs () {
@@ -453,7 +439,9 @@ export default {
       return api.getImmersionRecommendations({ limit: 15, offset: 0 })
         .then(res => {
           const data = res.data || res || {}
-          this.problemList = data.problems || data.recommendations || []
+          this.problemList = (data.problems || data.recommendations || []).map(p => ({
+            ...p, my_status: this.verdicts[p.id] ?? practiceStatus(this.profile, p)
+          }))
           this.loading = false
           if (this.problemList.length) {
             this.loadCurrentProblem()
@@ -467,23 +455,25 @@ export default {
       const p = this.currentProblem
       if (!p || (!p.id && !p._id)) return
       const problemId = p._id || p.id
-      this.statusVisible = false
+      const request = this._problemRequest = Symbol()
+      this.statusVisible = this.resultVisible = this.submitted = this.submitting = false
+      this.submissionId = ''
+      this.loadingProblem = true
       api.getProblem(problemId).then(res => {
         const problem = res.data.data
         if (problem) {
-          if (this.currentProblem !== p) return
+          if (this.currentProblem !== p || this._problemRequest !== request) return
+          this.loadingProblem = false
+          problem.my_status = this.verdicts[problem.id] ?? problem.my_status
           for (const field of ['description', 'input_description', 'output_description', 'hint']) {
             problem[field] = processMathContent(problem[field])
           }
           this.problemList[this.currentIndex] = { ...this.problemList[this.currentIndex], ...problem }
           const availableLangs = (problem.languages && problem.languages.length) ? problem.languages.sort() : ['C++']
-          const savedLang = this._savedPrefs.language
+          const savedLang = this.savedPrefs.language
           this.language = (savedLang && availableLangs.includes(savedLang)) ? savedLang : availableLangs[0]
           const templateCode = this.getTemplateCode(this.language)
           this.code = templateCode || this.defaultCode(this.language)
-          api.submissionExists(problem._id).then(res => {
-            this.problemList[this.currentIndex]['my_status'] = res.data.data ? 0 : -1
-          }).catch(() => {})
         }
       }).catch(() => {})
     },
@@ -565,7 +555,9 @@ export default {
         return
       }
       const problem = this.currentProblem
-      const problemId = (problem && (problem._id || problem.id)) || null
+      const problemId = problem.id
+      const request = this._problemRequest
+      if (this.loadingProblem) return
       if (!problemId) {
         this.$Message.error('题目信息不完整')
         return
@@ -579,34 +571,17 @@ export default {
         language: this.toApiLanguage(this.language),
         code: this.code
       }).then(res => {
-        this.submissionId = res.data.data && res.data.data.submission_id
+        const id = res.data.data?.submission_id
+        this.trackSubmission(id, problem, true)
+        if (this._problemRequest !== request) return
+        this.submissionId = id
+        this.submitted = !!id
         this.submitting = false
-        this.checkSubmissionStatus()
       }).catch(() => {
+        if (this._problemRequest !== request) return
         this.submitting = false
         this.statusVisible = false
       })
-    },
-    checkSubmissionStatus () {
-      if (this.refreshTimer) {
-        clearTimeout(this.refreshTimer)
-      }
-      const poll = () => {
-        api.getSubmission(this.submissionId).then(res => {
-          this.submissionDetail = res.data.data
-          if (Object.keys(res.data.data.statistic_info).length !== 0) {
-            this.submitting = false
-            this.resultVisible = true
-            this.refreshTimer = null
-          } else {
-            this.refreshTimer = setTimeout(poll, 2000)
-          }
-        }).catch(() => {
-          this.submitting = false
-          this.refreshTimer = null
-        })
-      }
-      this.refreshTimer = setTimeout(poll, 2000)
     },
     tcStatusClass (result) {
       if (result === 0) return 'tc-ac'
@@ -708,6 +683,7 @@ export default {
 
 <style lang="less" scoped>
 .problem-page-root {
+  .fallback-actions { margin: calc(var(--oj-nav-height, 56px) + 8px) 10px 0; }
   .loading-state, .empty-state {
     display: flex;
     flex-direction: column;
@@ -737,7 +713,7 @@ export default {
   background: #f5f7fa;
   margin: 0;
   position: fixed;
-  top: 56px;
+  top: var(--oj-nav-height, 56px);
   left: 0;
   right: 0;
   bottom: 30px;
@@ -763,10 +739,6 @@ export default {
       align-items: center;
       padding: 8px 0;
       gap: 12px;
-
-      .toggle-left {
-        flex-shrink: 0;
-      }
 
       .reason-note-top {
         display: flex;
@@ -814,14 +786,14 @@ export default {
   gap: 10px;
 
   .problem-title-id {
-    font-size: 2rem;
+    font-size: clamp(20px, 1.5vw, 28px);
     font-weight: 700;
     font-family: inherit;
     color: #1e3a8a;
   }
 
   .problem-title-text {
-    font-size: 2rem;
+    font-size: clamp(20px, 1.5vw, 28px);
     font-weight: 700;
     font-family: inherit;
     color: #111827;
@@ -843,7 +815,7 @@ export default {
 }
 
 #problem-content {
-  padding: 24px;
+  padding: 4px 10px 14px;
   word-break: break-word;
   overflow-wrap: break-word;
   min-width: 0;
@@ -866,12 +838,12 @@ export default {
   .title {
     font-size: 1.4rem;
     font-weight: 600;
-    margin: 40px 0 16px 0;
+    margin: 18px 0 9px;
     color: #1e3a8a;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding-bottom: 10px;
+    padding-bottom: 6px;
     border-bottom: 2px solid #e2e8f0;
 
     &:first-child {
@@ -899,53 +871,7 @@ export default {
     color: #334155;
   }
 
-  .sample {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 20px;
-    margin-top: 20px;
-    margin-bottom: 28px;
-    width: 100%;
 
-    @media (max-width: 640px) {
-      grid-template-columns: 1fr;
-    }
-
-    &-input, &-output {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-
-      .title {
-        font-size: 1rem;
-        margin-bottom: 10px;
-        margin-top: 0;
-        color: #1e3a8a;
-        font-weight: 600;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding-bottom: 0;
-        border-bottom: none;
-      }
-    }
-
-    pre {
-      margin: 0;
-      background: #f8fafc;
-      border: 2px solid #e2e8f0;
-      border-radius: 10px;
-      padding: 16px;
-      font-size: 14px;
-      line-height: 1.7;
-      max-height: 180px;
-      overflow: auto;
-      white-space: pre-wrap;
-      word-break: break-word;
-      color: #334155;
-      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.05);
-    }
-  }
 }
 
 .submit-row {
@@ -1162,134 +1088,18 @@ export default {
     }
   }
 }
-#problem-content.markdown-body {
-  .content, .content :deep(p), .sample pre { font-size: inherit !important; }
-  .sample pre { font-family: Consolas, "Liberation Mono", monospace !important; line-height: 1.6; }
-}
+@import '../../components/problemSamples.less';
 </style>
 
 <style lang="less">
-/* ===== 沉浸式刷题：左侧推荐题目列表侧栏（竞赛侧栏样式） ===== */
-.problem-page-root .recommend-sidebar {
-  position: fixed;
-  left: 0;
-  top: 56px;
-  bottom: 0;
-  width: 220px;
-  z-index: 99;
-  background: #fff;
-  border-right: 1px solid #e2e8f0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-
-  .sidebar-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 14px;
-    border-bottom: 1px solid #f1f5f9;
-    font-size: 14px;
-    font-weight: 600;
-    color: #1e3a8a;
-    flex-shrink: 0;
-    background: #fff;
-
-    .sidebar-count {
-      margin-left: auto;
-      font-size: 12px;
-      color: #94a3b8;
-      background: #f1f5f9;
-      padding: 2px 8px;
-      border-radius: 10px;
-    }
-  }
-
-  .sidebar-list {
-    flex: 1;
-    overflow-y: auto;
-    padding: 6px 0;
-
-    .sidebar-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 14px;
-      cursor: pointer;
-      transition: all 0.15s;
-      font-size: 13px;
-      border-left: 3px solid transparent;
-
-      &:hover {
-        background: #f0f9ff;
-      }
-
-      &.active {
-        background: #e8f0fe;
-        border-left-color: #1e3a8a;
-        font-weight: 600;
-      }
-
-      .sidebar-idx {
-        color: #94a3b8;
-        font-size: 12px;
-        font-weight: 600;
-        min-width: 20px;
-        flex-shrink: 0;
-        text-align: right;
-      }
-
-      &.active .sidebar-idx {
-        color: #1e3a8a;
-      }
-
-      .sidebar-ptitle {
-        color: #334155;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        flex: 1;
-        min-width: 0;
-      }
-
-      &.active .sidebar-ptitle {
-        color: #1e3a8a;
-      }
-
-      .sidebar-solved-icon {
-        color: #19be6b;
-        flex-shrink: 0;
-        font-size: 15px;
-      }
-    }
-  }
-
-  .sidebar-footer {
-    padding: 10px 12px;
-    border-top: 1px solid #f1f5f9;
-    flex-shrink: 0;
-    background: #fff;
-
-    .sidebar-nav-btns {
-      display: flex;
-      gap: 8px;
-      width: 100%;
-
-      .ivu-btn {
-        flex: 1;
-        min-width: 0;
-      }
-    }
-  }
+.problem-page-root .practice-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  button:last-child { grid-column: 1 / -1; }
+  &.compact { grid-template-columns: 1fr; }
 }
-
-/* 沉浸式刷题主区与左侧推荐侧栏共存：主区左移让出侧栏宽度 */
-.flex-container.full-width-layout.recommend-mode {
-  left: 220px;
-  right: 0;
-  width: auto !important;
-  z-index: 30;
-}
+.problem-page-root .recommend-mode { z-index: 30; }
 
 /* ===== 2×2 四卡片网格（与题目页一致的样式体系） ===== */
 .problem-page-root .quad-grid {
@@ -1472,8 +1282,8 @@ export default {
 }
 
 /* 沉浸式刷题页为全屏固定布局，禁用页面级滚动条 */
-html:has(.problem-page-root .recommend-sidebar),
-body:has(.problem-page-root .recommend-sidebar) {
+html:has(.problem-page-root .recommend-mode),
+body:has(.problem-page-root .recommend-mode) {
   overflow: hidden;
 }
 </style>

@@ -29,7 +29,7 @@ router.beforeEach(async (to, from, next) => {
       })
     } else {
       // 工作台是独立页面，没有导航栏代为获取用户信息。直接刷新班级页也要先确认角色。
-      if (to.meta.school || to.name === 'teacher-dashboard') {
+      if (to.meta.school || to.name === 'teacher-dashboard' || to.name === 'immersion-practice') {
         if (!store.getters.isAuthenticated) {
           try {
             await store.dispatch('getProfile')
@@ -55,6 +55,11 @@ router.beforeEach(async (to, from, next) => {
 
 router.afterEach((to, from, next) => {
   LoadingBar.finish()
+})
+
+router.onError(() => {
+  LoadingBar.error()
+  Message.error('页面加载失败，请检查网络或刷新页面后重试')
 })
 
 // 注入 router 实例供 store.changeDomTitle 使用（替代已废弃的 vuex-router-sync）

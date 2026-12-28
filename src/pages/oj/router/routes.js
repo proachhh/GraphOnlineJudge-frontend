@@ -19,6 +19,9 @@ import {
 
 import * as Contest from '@oj/views/contest'
 import * as Setting from '@oj/views/setting'
+// 随入口加载两个小页面，避免发布后旧标签页请求已失效的题集分包。
+import ExerciseSets from '@oj/views/recommend/ExerciseSets.vue'
+import ExerciseDetail from '@oj/views/recommend/ExerciseDetail.vue'
 import * as School from '@oj/views/school'
 
 export default [
@@ -259,13 +262,13 @@ export default [
     path: '/exercise',
     name: 'exercise-list',
     meta: { requiresAuth: true, title: '题集' },
-    component: () => import('@/pages/oj/views/recommend/ExerciseSets.vue')
+    component: ExerciseSets
   },
   {
     path: '/exercise/:id',
     name: 'exercise-detail',
     meta: { requiresAuth: true, title: '试题练习' },
-    component: () => import('@/pages/oj/views/recommend/ExerciseDetail.vue')
+    component: ExerciseDetail
   },
   // teacher dashboard
   {

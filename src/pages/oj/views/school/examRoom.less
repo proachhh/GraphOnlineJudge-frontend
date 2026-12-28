@@ -79,9 +79,14 @@
     .md-content, .md-content :deep(p), .md-content :deep(code), .md-content :deep(pre) {
       font-size: inherit !important; line-height: inherit;
     }
+    .md-content :deep(:is(p, ul, ol, li, div, blockquote, td, th)) {
+      font-size: inherit !important; line-height: 1.8 !important;
+    }
     .md-content :deep(img) { max-width: 100%; }
     .samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
     .samples div { min-width: 0; }
+    .samples h3 { margin: 10px 0 5px; }
+    .samples pre { margin: 0; padding: 7px 10px; line-height: 1.35; }
     pre { font-family: Consolas, "Liberation Mono", monospace; line-height: 1.6; background: #f4f7fb; padding: 8px 10px; border-radius: 5px; overflow: auto; white-space: pre; font-size: inherit; }
   }
   .answer-map { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px;
@@ -94,7 +99,6 @@
     :deep(.cm-outer) { display: flex; flex-direction: column; height: 100%; margin: 0; }
     :deep(.header-flex) { flex-wrap: wrap; margin: 6px 10px; gap: 6px; }
     :deep(.tool-group .adjust) { width: 108px; }
-    :deep(.tool-group .font-size-select) { width: 78px; }
     :deep(.codemirror-editor) { min-height: 92px; flex: 1; }
     :deep(.CodeMirror) { height: 100% !important; text-align: left; }
     :deep(.CodeMirror-scroll) { min-height: 0; max-height: none; }

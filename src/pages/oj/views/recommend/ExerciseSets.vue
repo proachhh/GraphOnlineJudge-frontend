@@ -42,8 +42,7 @@
               <el-option :label="$t('m.ES_Diff_High')" value="High"></el-option>
             </el-select>
           </div>
-          <el-input v-model="searchKeyword" :placeholder="$t('m.ES_Search_Placeholder')" size="small" style="width: 200px" prefix-icon="el-icon-search" @input="filterBySearch" clearable></el-input>
-          <el-button type="primary" size="small" icon="el-icon-search" @click="loadSets">{{ $t('m.ES_Filter') }}</el-button>
+          <el-input v-model="searchKeyword" :placeholder="$t('m.ES_Search_Placeholder')" size="small" style="width: 200px" prefix-icon="el-icon-search" clearable></el-input>
           <el-button size="small" icon="el-icon-refresh" @click="resetFilter">{{ $t('m.ES_Reset') }}</el-button>
         </div>
 
@@ -81,6 +80,10 @@
               </div>
             </el-col>
           </el-row>
+          <div v-else-if="loadError" class="empty-hint" role="alert">
+            <p>{{ $t('m.ES_Load_Failed') }}</p>
+            <el-button @click="loadSets">重新加载</el-button>
+          </div>
           <div v-else-if="!loading" class="empty-hint">
             <el-icon-folder-opened/>
             <p>{{ $t('m.ES_Empty') }}</p>
@@ -181,41 +184,35 @@ export default {
     return {
       loading: false,
       sets: [],
-      topics: [],
+      loadError: false,
       filterTopic: '',
       filterDifficulty: '',
       searchKeyword: ''
     }
   },
   mounted () {
-    this.loadTopics()
     this.loadSets()
   },
   methods: {
-    loadTopics () {
-      api.getExerciseTopics().then(res => {
-        this.topics = (res.data && res.data.topics) || []
-      }).catch(() => {})
-    },
-    loadSets () {
+    async loadSets () {
+      if (this.loading) return
       this.loading = true
-      const params = {}
-      if (this.filterTopic) params.topic = this.filterTopic
-      if (this.filterDifficulty) params.difficulty = this.filterDifficulty
-      api.getExerciseSets(params).then(res => {
-        this.sets = res.data.data || res.data || []
-      }).catch(() => {
-        this.$message.error(this.$t('m.ES_Load_Failed'))
-      }).finally(() => { this.loading = false })
+      this.loadError = false
+      try {
+        const { data } = await api.getExerciseSets()
+        const sets = data.data || data
+        if (!Array.isArray(sets)) throw new Error('Invalid exercise list')
+        this.sets = sets
+      } catch {
+        this.loadError = true
+      } finally {
+        this.loading = false
+      }
     },
     resetFilter () {
       this.filterTopic = ''
       this.filterDifficulty = ''
       this.searchKeyword = ''
-      this.loadSets()
-    },
-    filterBySearch () {
-      // 即时过滤，无需重新请求
     },
     goDetail (id) {
       this.$router.push({ name: 'exercise-detail', params: { id } })
@@ -229,10 +226,14 @@ export default {
     }
   },
   computed: {
+    topics () {
+      return [...new Set(this.sets.map(s => s.topic).filter(Boolean))]
+    },
     filteredSets () {
-      if (!this.searchKeyword) return this.sets
-      let kw = this.searchKeyword.toLowerCase()
-      return this.sets.filter(s => (s.title || '').toLowerCase().includes(kw))
+      const keyword = this.searchKeyword.trim().toLowerCase()
+      return this.sets.filter(s => (!this.filterTopic || s.topic === this.filterTopic) &&
+        (!this.filterDifficulty || s.difficulty === this.filterDifficulty) &&
+        (s.title || '').toLowerCase().includes(keyword))
     },
     totalQuestions () {
       return this.sets.reduce((sum, s) => sum + (s.question_count || 0), 0)

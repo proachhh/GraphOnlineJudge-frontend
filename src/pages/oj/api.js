@@ -293,22 +293,22 @@ export default {
   },
   // Exercise Set (student)
   getExerciseSets (params) {
-    return ajax('exercise/sets/', 'get', { params })
+    return ajax('exercise/sets/', 'get', { params, timeout: 10000 })
   },
   getExerciseTopics () {
     return ajax('exercise/topics/', 'get')
   },
   getExerciseSetDetail (id) {
-    return ajax(`exercise/sets/${id}/`, 'get')
+    return ajax(`exercise/sets/${id}/`, 'get', { timeout: 12000 })
   },
   startExercise (id) {
-    return ajax(`exercise/sets/${id}/start/`, 'post')
+    return ajax(`exercise/sets/${id}/start/`, 'post', { timeout: 12000 })
   },
   submitExercise (id, data) {
     return ajax(`exercise/sets/${id}/submit/`, 'post', { data })
   },
   getExerciseReport (subId) {
-    return ajax(`exercise/submissions/${subId}/report/`, 'get')
+    return ajax(`exercise/submissions/${subId}/report/`, 'get', { timeout: 12000 })
   },
   getExerciseRanking (setId) {
     return ajax(`exercise/sets/${setId}/ranking/`, 'get')
@@ -599,6 +599,7 @@ function ajax (url, method, options) {
       url,
       method,
       params,
+      timeout: options?.timeout ?? axios.defaults.timeout,
       data
     }).then(res => {
       // 只有当响应数据中明确存在 error 字段且不为 null/undefined 时，才视为业务错误

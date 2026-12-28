@@ -1,0 +1,45 @@
+#problem-content.markdown-body {
+  > .title:first-child { margin-top: 0; }
+  :deep(.ivu-card), :deep(.ivu-card-body) { font-size: inherit; }
+  // 富文本中的段落、列表常带固定的 24px 行高，随字号一起缩放，样例单独排版。
+  .content, .content :deep(:is(p, ul, ol, li, div, blockquote, td, th)) {
+    font-size: inherit !important;
+    line-height: 1.8 !important;
+  }
+  .content :deep(span[style*="line-height"]:not(.katex *)) { line-height: inherit !important; }
+  .content :deep(p) { margin: 0 0 .55em; }
+  .content :deep(p:last-child) { margin-bottom: 0; }
+  p.content { margin-bottom: 12px; }
+  .sample {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+    gap: 10px 14px;
+    margin: 12px 0;
+    &-input, &-output { min-width: 0; }
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: .95em;
+      line-height: 1.4;
+      font-weight: 600;
+      color: #1e3a8a;
+      margin: 0 0 5px;
+      padding: 0;
+      border: none;
+    }
+    pre {
+      margin: 0;
+      padding: 7px 10px;
+      max-height: 180px;
+      overflow: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      color: #243752;
+      background: #f6f8fb;
+      font: 1em/1.35 Consolas, "Liberation Mono", monospace;
+      font-size: inherit !important;
+      white-space: pre;
+    }
+  }
+}

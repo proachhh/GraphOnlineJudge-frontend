@@ -1,43 +1,27 @@
 <template>
   <div class="problem-page-root">
-    <div v-if="contestID" class="contest-problem-sidebar full-width-mode">
-    <div class="sidebar-header">
-      <Icon type="ios-photos" size="16" />
-      <span>题目列表</span>
-      <span class="sidebar-count">{{ contestProblems.length }}</span>
-    </div>
-    <div class="sidebar-list">
-      <div
-        v-for="p in contestProblems"
-        :key="p._id"
-        class="sidebar-item"
-        :class="{ active: p._id === problemID }"
-        @click="switchContestProblem(p)"
-      >
-        <span class="sidebar-pid">{{ p._id }}</span>
-        <span class="sidebar-ptitle" :title="cleanTitle(p.title)">{{ cleanTitle(p.title) }}</span>
-      </div>
-    </div>
-    <div class="sidebar-footer">
-      <router-link :to="{ name: 'contest-details', params: { contestID: contestID } }">
-        <Icon type="ios-arrow-back" />
-        <span>返回题目列表</span>
-      </router-link>
-    </div>
-  </div>
-  <div class="flex-container full-width-layout" :class="{ 'contest-mode': contestID }">
+    <ProblemNavigator v-if="contestID" heading="题目列表" :problems="contestProblems"
+                      :active-index="contestProblems.findIndex(p => String(p._id) === problemID)"
+                      :verdicts="verdicts" :show-results="OIContestRealTimePermission"
+                      @select="switchContestProblem(contestProblems[$event])">
+      <template #default="{ compact }">
+        <router-link class="contest-back" title="返回题目列表" aria-label="返回题目列表"
+                     :to="{ name: 'contest-details', params: { contestID } }">
+          <Icon type="ios-arrow-back" /><span v-if="!compact">返回题目列表</span>
+        </router-link>
+      </template>
+    </ProblemNavigator>
+    <div class="flex-container full-width-layout">
     <div id="problem-main">
       <!-- 顶部工具行 -->
       <div class="layout-toggle-row">
-        <div class="toggle-left">
-          <el-button icon="el-icon-arrow-left" size="small" plain @click="$router.back()">返回</el-button>
-        </div>
+        <WorkspaceActions />
       </div>
 
       <!-- 2×2 四卡片网格：左上题目描述 / 右上信息+编辑器 / 左下智能提示 / 右下自测 -->
       <div class="quad-grid" ref="quadGrid" :style="gridStyle">
         <div class="q-col q-col-left">
-          <Panel class="q-card q-tl" :padding="40" shadow :style="{height: leftTopHeight + '%'}">
+          <Panel class="q-card q-tl" :padding="18" shadow :style="{height: leftTopHeight + '%'}">
             <template #title><div class="problem-title-header">
               <span class="problem-title-id">#{{problem._id}}.</span>
               <span class="problem-title-text">{{problem.title}}</span>
@@ -138,37 +122,33 @@
         </template>
 
         <div class="submit-row">
-          <div class="submit-row-left">
+          <div v-if="captchaRequired" class="captcha-group">
+            <Tooltip content="Click to refresh" placement="top">
+              <img :src="captchaSrc" @click="getCaptchaSrc" class="captcha-img"/>
+            </Tooltip>
+            <Input v-model="captchaCode" class="captcha-code-inline"/>
+          </div>
+          <div class="code-actions">
+            <Button @click="goVisualizer" title="逐步可视化代码执行过程">
+              <Icon type="ios-code-working" /> 可视化执行
+            </Button>
+            <Button class="run-test" :loading="testing" :disabled="!problem.id || loadingProblem" @click="$refs.cases.run()">
+              <Icon v-if="!testing" type="ios-play" /> 运行自测
+            </Button>
             <Button type="primary" icon="ios-create" :loading="submitting" @click="submitCode"
-                    :disabled="problemSubmitDisabled || submitted">
-              <span v-if="submitting">{{$t('m.Submitting')}}</span>
-              <span v-else>{{$t('m.Submit')}}</span>
+                    :disabled="problemSubmitDisabled || submitted || loadingProblem">
+              {{ submitting ? $t('m.Submitting') : $t('m.Submit') }}
             </Button>
-            <Button type="info" @click="goVisualizer" title="逐步可视化代码执行过程">
-              <Icon type="ios-code-working"></Icon>
-              可视化执行
-            </Button>
-            <Button type="success" v-if="submissionId" @click="goCodeReview" title="AI 分析代码质量">
-              <Icon type="ios-pulse"></Icon>
-              AI 审查
-            </Button>
-
-            <template v-if="captchaRequired">
-              <Tooltip content="Click to refresh" placement="top">
-                <img :src="captchaSrc" @click="getCaptchaSrc" class="captcha-img"/>
-              </Tooltip>
-              <Input v-model="captchaCode" class="captcha-code-inline"/>
-            </template>
           </div>
         </div>
 
-        <div class="status" v-if="statusVisible">
+        <div class="status" v-if="statusVisible || submissionId">
           <template v-if="!this.contestID || (this.contestID && OIContestRealTimePermission)">
-            <span>{{$t('m.Status')}}</span>
-            <Tag type="dot" :color="submissionStatus.color" @click.native="handleRoute('/status/'+submissionId)">
+            <span v-if="statusVisible">{{$t('m.Status')}}</span>
+            <Tag v-if="statusVisible" type="dot" :color="submissionStatus.color" @click.native="handleRoute('/status/'+submissionId)">
               {{$t('m.' + submissionStatus.text.replace(/ /g, "_"))}}
             </Tag>
-            <Button type="success" size="small" @click="goCodeReview" style="margin-left: 8px;">
+            <Button v-if="submissionId" type="success" size="small" @click="goCodeReview" style="margin-left: 8px;">
               <Icon type="ios-pulse"></Icon>
               AI 审查代码
             </Button>
@@ -179,7 +159,7 @@
         </div>
 
         <div class="alert-row">
-          <Alert v-if="problem.my_status === 0 && !statusVisible" type="success" show-icon>
+          <Alert v-if="problem.my_status === 0 && !statusVisible && (!contestID || OIContestRealTimePermission)" type="success" show-icon>
             {{$t('m.You_have_solved_the_problem')}}
           </Alert>
           <Alert v-if="contestID && !OIContestRealTimePermission && submissionExists && !statusVisible"
@@ -194,8 +174,8 @@
 
           <div class="q-splitter q-splitter-h" @mousedown="startRowResize('right', $event)"></div>
 
-          <Card class="q-card q-br" dis-hover :padding="20">
-            <SelfTestCases v-if="problem?.id" :key="problem.id" :problem="problem" :code="code"
+          <Card class="q-card q-br" dis-hover :padding="14">
+            <SelfTestCases ref="cases" external-run @running="testing = $event" v-if="problem?.id" :key="problem.id" :problem="problem" :code="code"
                            :language="language" :font-size="statementSize" />
           </Card>
         </div>
@@ -279,7 +259,10 @@
 </template>
 
 <script>
+import WorkspaceActions from '@oj/components/WorkspaceActions.vue'
 import SelfTestCases from '@oj/components/SelfTestCases.vue'
+import ProblemNavigator from '@oj/components/ProblemNavigator.vue'
+import submissionTracking from '@oj/components/submissionTracking'
 import ProblemTools from '@oj/components/ProblemTools.vue'
 import {mapGetters, mapActions} from 'vuex'
   import {types} from '../../../../store'
@@ -296,13 +279,13 @@ import {mapGetters, mapActions} from 'vuex'
 
   export default {
     name: 'Problem',
-    components: { SelfTestCases, ProblemTools,
+    components: { WorkspaceActions, SelfTestCases, ProblemTools, ProblemNavigator,
       CodeMirror,
       AICard,
       FillBlankWorksheet,
       CodeVizModal
     },
-    mixins: [FormMixin],
+    mixins: [FormMixin, submissionTracking],
     data () {
       return {
         statusVisible: false,
@@ -311,6 +294,7 @@ import {mapGetters, mapActions} from 'vuex'
         leftWidth: 50,
         leftTopHeight: 83,
         rightTopHeight: 74,
+        testing: false,
         vizModalVisible: false,
         captchaCode: '',
         captchaSrc: '',
@@ -352,7 +336,7 @@ import {mapGetters, mapActions} from 'vuex'
           statistic_info: {},
           io_mode: {'io_mode': 'Standard IO'}
         },
-        contestProblems: []
+        loadingProblem: true
       }
     },
     beforeRouteEnter (to, from, next) {
@@ -376,11 +360,6 @@ import {mapGetters, mapActions} from 'vuex'
     methods: {
       ...mapActions(['changeDomTitle']),
       tagDisplayName,
-      cleanTitle (title) {
-        if (!title) return title
-        // 去除「...」前缀（如「一本通 1.1 例 1」），只保留实际标题
-        return title.replace(/^「[^」]*」\s*/, '')
-      },
       fetchHint () {
         return api.getProblemHint({
           problem_id: this.problemID,
@@ -398,11 +377,12 @@ import {mapGetters, mapActions} from 'vuex'
         this.$Loading.start()
         this.contestID = this.$route.params.contestID
         this.problemID = this.$route.params.problemID
-        if (this.contestID) {
-          this.loadContestProblems()
-        }
-        let func = this.$route.name === 'problem-details' ? 'getProblem' : 'getContestProblem'
+        const request = this._problemRequest = Symbol()
+        this.loadingProblem = true
+        const func = this.contestID ? 'getContestProblem' : 'getProblem'
         api[func](this.problemID, this.contestID).then(res => {
+          if (this._problemRequest !== request) return
+          this.loadingProblem = false
           this.$Loading.finish()
           let problem = res.data.data
           // 先在字符串层完成 katex 渲染再赋值, v-html 直接得到最终数学公式 HTML
@@ -410,10 +390,11 @@ import {mapGetters, mapActions} from 'vuex'
           problem.input_description = this.processMathContent(problem.input_description)
           problem.output_description = this.processMathContent(problem.output_description)
           problem.hint = this.processMathContent(problem.hint)
+          if (this.verdicts[problem.id] != null) problem.my_status = this.verdicts[problem.id]
           this.problem = problem
           this.changeDomTitle({title: problem.title})
           api.submissionExists(problem.id).then(res => {
-            this.submissionExists = res.data.data
+            if (this._problemRequest === request) this.submissionExists = res.data.data
           })
           if (problem.languages) {
             problem.languages = problem.languages.sort()
@@ -439,19 +420,14 @@ import {mapGetters, mapActions} from 'vuex'
             this.code = template[this.language]
           }
         }, () => {
-          this.$Loading.error()
+          if (this._problemRequest === request) this.$Loading.error()
         })
       },
-      loadContestProblems () {
-        api.getContestProblemList(this.contestID).then(res => {
-          const list = res.data.data || []
-          list.sort((a, b) => {
-            const na = parseInt(a._id), nb = parseInt(b._id)
-            if (!isNaN(na) && !isNaN(nb)) return na - nb
-            return String(a._id || '').localeCompare(String(b._id || ''))
-          })
-          this.contestProblems = list
-        }).catch(() => {})
+      saveDraft () {
+        if (!this.problem.id || this.loadingProblem || this.isFillBlank) return
+        storage.set(buildProblemCodeKey(this.problemID, this.contestID), {
+          code: this.code, language: this.language, theme: this.theme
+        })
       },
       switchContestProblem (problem) {
         this.$router.push({
@@ -514,36 +490,13 @@ import {mapGetters, mapActions} from 'vuex'
           }
         })
       },
-      checkSubmissionStatus () {
-        // 使用setTimeout避免一些问题
-        if (this.refreshStatus) {
-          // 如果之前的提交状态检查还没有停止,则停止,否则将会失去timeout的引用造成无限请求
-          clearTimeout(this.refreshStatus)
-        }
-        const checkStatus = () => {
-          let id = this.submissionId
-          api.getSubmission(id).then(res => {
-            this.result = res.data.data
-            this.submissionDetail = res.data.data
-            if (Object.keys(res.data.data.statistic_info).length !== 0) {
-              this.submitting = false
-              this.submitted = false
-              this.resultVisible = true
-              clearTimeout(this.refreshStatus)
-              this.init()
-            } else {
-              this.refreshStatus = setTimeout(checkStatus, 2000)
-            }
-          }, res => {
-            this.submitting = false
-            clearTimeout(this.refreshStatus)
-          })
-        }
-        this.refreshStatus = setTimeout(checkStatus, 2000)
-      },
       submitCode () {
+        if (this.loadingProblem) return
+        const problem = this.problem
+        const request = this._problemRequest
+        const keepAccepted = !this.contestID || this.contestRuleType !== 'OI'
         let data = {
-          problem_id: this.problem.id,
+          problem_id: problem.id,
           language: this.language,
           contest_id: this.contestID
         }
@@ -568,9 +521,13 @@ import {mapGetters, mapActions} from 'vuex'
           data.captcha = this.captchaCode
         }
         const submitFunc = (data, detailsVisible) => {
+          if (this._problemRequest !== request) return
           this.statusVisible = true
           api.submitCode(data).then(res => {
-            this.submissionId = res.data.data && res.data.data.submission_id
+            const id = res.data.data?.submission_id
+            if (detailsVisible) this.trackSubmission(id, problem, keepAccepted)
+            if (this._problemRequest !== request) return
+            this.submissionId = id
             // 定时检查状态
             this.submitting = false
             this.submissionExists = true
@@ -581,11 +538,11 @@ import {mapGetters, mapActions} from 'vuex'
               })
               return
             }
-            this.submitted = true
-            this.checkSubmissionStatus()
+            this.submitted = !!id
           }, res => {
+            if (this._problemRequest !== request) return
             this.getCaptchaSrc()
-            if (res.data.data.startsWith('Captcha is required')) {
+            if (res.data?.data?.startsWith?.('Captcha is required')) {
               this.captchaRequired = true
             }
             this.submitting = false
@@ -720,6 +677,9 @@ import {mapGetters, mapActions} from 'vuex'
     },
     computed: {
       ...mapGetters(['problemSubmitDisabled', 'contestRuleType', 'OIContestRealTimePermission', 'contestStatus']),
+      contestProblems () {
+        return this.$store.state.contest.contestProblems
+      },
       contest () {
         return this.$store.state.contest.contest
       },
@@ -810,18 +770,12 @@ import {mapGetters, mapActions} from 'vuex'
       }
     },
     beforeRouteLeave (to, from, next) {
-      // 防止切换组件后仍然不断请求
-      clearInterval(this.refreshStatus)
-
       this.$store.commit(types.CHANGE_CONTEST_ITEM_VISIBLE, {menu: true})
-      storage.set(buildProblemCodeKey(this.problem._id, from.params.contestID), {
-        code: this.code,
-        language: this.language,
-        theme: this.theme
-      })
+      this.saveDraft()
       next()
     },
     beforeUnmount () {
+      this._problemRequest = null
       window.removeEventListener('mousemove', this.onGridResize)
       window.removeEventListener('mouseup', this.endGridResize)
       window.removeEventListener('resize', this._resizeHandler)
@@ -831,7 +785,18 @@ import {mapGetters, mapActions} from 'vuex'
       }
     },
     watch: {
-      '$route' () {
+      '$route' (to) {
+        if (!['contest-problem-details', 'problem-details'].includes(to.name)) return
+        if (to.params.contestID === this.contestID && to.params.problemID === this.problemID) return
+        this.saveDraft()
+        const draft = storage.get(buildProblemCodeKey(to.params.problemID, to.params.contestID))
+        this.code = draft?.code || ''
+        this.language = draft?.language || this.language
+        this.theme = draft?.theme || this.theme
+        this.submissionId = ''
+        this.submitting = this.submitted = this.submissionExists = false
+        this.statusVisible = this.resultVisible = false
+        this.vizModalVisible = false
         this.init()
       },
       // 自测运行、可视化等功能需要完整代码，这里在浏览器端按模板拼出
@@ -884,7 +849,7 @@ import {mapGetters, mapActions} from 'vuex'
       background: #f5f7fa;
       margin: 0;
       position: fixed;
-      top: 56px;
+      top: var(--oj-nav-height, 56px);
       left: 0;
       right: 0;
       bottom: 30px;
@@ -919,12 +884,6 @@ import {mapGetters, mapActions} from 'vuex'
         }
       }
     }
-
-    &.contest-mode {
-      #problem-main {
-        padding-left: 210px;
-      }
-    }
   }
 
   .problem-title-header {
@@ -934,14 +893,14 @@ import {mapGetters, mapActions} from 'vuex'
     gap: 10px;
 
     .problem-title-id {
-      font-size: 2rem;
+      font-size: clamp(20px, 1.5vw, 28px);
       font-weight: 700;
       font-family: inherit;
       color: #1e3a8a;
     }
 
     .problem-title-text {
-      font-size: 2rem;
+      font-size: clamp(20px, 1.5vw, 28px);
       font-weight: 700;
       font-family: inherit;
       color: #111827;
@@ -949,7 +908,7 @@ import {mapGetters, mapActions} from 'vuex'
   }
 
   #problem-content {
-    padding: 24px;
+    padding: 4px 10px 14px;
     word-break: break-word;
     overflow-wrap: break-word;
     min-width: 0;
@@ -972,12 +931,12 @@ import {mapGetters, mapActions} from 'vuex'
     .title {
       font-size: 1.4rem;
       font-weight: 600;
-      margin: 40px 0 16px 0;
+      margin: 18px 0 9px;
       color: #1e3a8a;
       display: flex;
       align-items: center;
       gap: 8px;
-      padding-bottom: 10px;
+      padding-bottom: 6px;
       border-bottom: 2px solid #e2e8f0;
 
       &:first-child {
@@ -1005,186 +964,16 @@ import {mapGetters, mapActions} from 'vuex'
       color: #334155;
     }
 
-    .sample {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      margin-top: 20px;
-      margin-bottom: 28px;
-      width: 100%;
 
-      @media (max-width: 640px) {
-        grid-template-columns: 1fr;
-      }
-
-      &-input, &-output {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-
-        .title {
-          font-size: 1rem;
-          margin-bottom: 10px;
-          margin-top: 0;
-          color: #1e3a8a;
-          font-weight: 600;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-        }
-      }
-
-      pre {
-        margin: 0;
-        background: #f8fafc;
-        border: 2px solid #e2e8f0;
-        border-radius: 10px;
-        padding: 16px;
-        font-size: 14px;
-        line-height: 1.7;
-        max-height: 180px;
-        overflow: auto;
-        white-space: pre-wrap;
-        word-break: break-word;
-        color: #334155;
-        box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.05);
-        
-        &::-webkit-scrollbar {
-          width: 8px;
-          height: 8px;
-        }
-        
-        &::-webkit-scrollbar-track {
-          background: #f1f5f9;
-          border-radius: 4px;
-        }
-        
-        &::-webkit-scrollbar-thumb {
-          background: #cbd5e1;
-          border-radius: 4px;
-          
-          &:hover {
-            background: #94a3b8;
-          }
-        }
-      }
-    }
   }
-#problem-content.markdown-body {
-  .content, .content :deep(p), .sample pre { font-size: inherit !important; }
-  .sample pre { font-family: Consolas, "Liberation Mono", monospace !important; line-height: 1.6; }
-}
+@import '../../components/problemSamples.less';
 </style>
 
 <style lang="less">
-  .contest-problem-sidebar {
-    position: fixed;
-    left: 0;
-    top: 56px;
-    bottom: 0;
-    width: 200px;
-    z-index: 99;
-    background: #fff;
-    border-right: 1px solid #e2e8f0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-
-    &.full-width-mode {
-      width: 200px;
-    }
-
-    .sidebar-header {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 14px 14px;
-      border-bottom: 1px solid #f1f5f9;
-      font-size: 14px;
-      font-weight: 600;
-      color: #1e3a8a;
-      flex-shrink: 0;
-      background: #fff;
-
-      .sidebar-count {
-        margin-left: auto;
-        font-size: 12px;
-        color: #94a3b8;
-        background: #f1f5f9;
-        padding: 2px 8px;
-        border-radius: 10px;
-      }
-    }
-
-    .sidebar-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 6px 0;
-
-      .sidebar-item {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 8px 14px;
-        cursor: pointer;
-        transition: all 0.15s;
-        font-size: 13px;
-        border-left: 3px solid transparent;
-
-        &:hover {
-          background: #f0f9ff;
-        }
-
-        &.active {
-          background: #e8f0fe;
-          border-left-color: #1e3a8a;
-          font-weight: 600;
-        }
-
-        .sidebar-pid {
-          color: #94a3b8;
-          font-size: 12px;
-          font-weight: 600;
-          min-width: 26px;
-          flex-shrink: 0;
-        }
-
-        &.active .sidebar-pid {
-          color: #1e3a8a;
-        }
-
-        .sidebar-ptitle {
-          color: #334155;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        &.active .sidebar-ptitle {
-          color: #1e3a8a;
-        }
-      }
-    }
-
-    .sidebar-footer {
-      padding: 10px 14px;
-      border-top: 1px solid #f1f5f9;
-      flex-shrink: 0;
-      font-size: 13px;
-      background: #fff;
-
-      a {
-        color: #64748b;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        transition: color 0.2s;
-
-        &:hover {
-          color: #1e3a8a;
-        }
-      }
-    }
+  .problem-page-root .contest-back {
+    display: flex; justify-content: center; align-items: center; gap: 5px;
+    min-height: 28px; color: #425980;
+    &:hover { color: #2059c6; }
   }
 
   /* ============ 2×2 四卡片网格（左右两列，横分割条各列独立） ============ */
@@ -1257,7 +1046,7 @@ import {mapGetters, mapActions} from 'vuex'
         min-height: 0;
         display: flex;
         flex-direction: column;
-        overflow: hidden;
+        overflow-y: auto;
       }
 
       .q-meta-grid {
@@ -1288,10 +1077,10 @@ import {mapGetters, mapActions} from 'vuex'
       /* 编辑器撑满剩余高度 */
       .cm-outer {
         flex: 1 1 0;
-        min-height: 0;
+        min-height: 158px;
         display: flex;
         flex-direction: column;
-        margin: 0 0 12px 0;
+        margin: 0 0 10px;
       }
 
       .cm-outer .codemirror-editor {
@@ -1349,22 +1138,27 @@ import {mapGetters, mapActions} from 'vuex'
     }
   }
 
-  .submit-row {
+  #submit-code .submit-row {
     display: flex;
-    justify-content: space-between;
+    flex-wrap: wrap;
     align-items: center;
-    margin-top: 12px;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid #e8edf3;
 
-    .submit-row-left {
+    .captcha-group, .code-actions {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
     }
-
-    .submit-row-right {
-      display: flex;
-      align-items: center;
-    }
+    .code-actions { margin-left: auto; justify-content: flex-end; }
+    .code-actions .ivu-btn { padding: 0 12px; height: 32px; border-radius: 6px; font-size: 14px; }
+    .code-actions .run-test { color: #205abd; border-color: #bfd4fa; background: #eff5ff; }
+    .code-actions .run-test:hover { background: #e2edff; }
+    .code-actions .ivu-btn-primary { min-width: 88px; background: #225ec8; border-color: #225ec8; }
+    .code-actions .ivu-btn-primary:hover { background: #164799; }
+    .code-actions .ivu-btn:disabled { opacity: .55; }
 
     .captcha-img {
       height: 32px;
@@ -1381,7 +1175,7 @@ import {mapGetters, mapActions} from 'vuex'
     }
   }
 
-  .alert-row {
+  .alert-row:not(:empty) {
     margin-top: 8px;
   }
 

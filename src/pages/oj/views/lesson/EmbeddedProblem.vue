@@ -405,12 +405,12 @@ export default {
     .title {
       font-size: 1.4rem;
       font-weight: 600;
-      margin: 40px 0 16px 0;
+      margin: 18px 0 9px;
       color: #1e3a8a;
       display: flex;
       align-items: center;
       gap: 8px;
-      padding-bottom: 10px;
+      padding-bottom: 6px;
       border-bottom: 2px solid #e2e8f0;
 
       &:first-child {
@@ -438,67 +438,7 @@ export default {
       color: #334155;
     }
 
-    .sample {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      margin-top: 20px;
-      margin-bottom: 28px;
-      width: 100%;
 
-      &-input, &-output {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-
-        .title {
-          font-size: 1rem;
-          margin-bottom: 10px;
-          margin-top: 0;
-          color: #1e3a8a;
-          font-weight: 600;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-        }
-      }
-
-      pre {
-        margin: 0;
-        background: #f8fafc;
-        border: 2px solid #e2e8f0;
-        border-radius: 10px;
-        padding: 16px;
-        font-family: 'Courier New', monospace;
-        font-size: 13px;
-        line-height: 1.6;
-        max-height: 180px;
-        overflow: auto;
-        white-space: pre-wrap;
-        word-break: break-word;
-        color: #334155;
-        box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.05);
-
-        &::-webkit-scrollbar {
-          width: 8px;
-          height: 8px;
-        }
-
-        &::-webkit-scrollbar-track {
-          background: #f1f5f9;
-          border-radius: 4px;
-        }
-
-        &::-webkit-scrollbar-thumb {
-          background: #cbd5e1;
-          border-radius: 4px;
-
-          &:hover {
-            background: #94a3b8;
-          }
-        }
-      }
-    }
   }
 
   .problem-info-bar {
@@ -548,8 +488,5 @@ export default {
     }
   }
 }
-#problem-content.markdown-body {
-  .content, .content :deep(p), .sample pre { font-size: inherit !important; }
-  .sample pre { font-family: Consolas, "Liberation Mono", monospace !important; line-height: 1.6; }
-}
+@import '../../components/problemSamples.less';
 </style>

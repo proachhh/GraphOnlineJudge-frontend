@@ -83,11 +83,7 @@
           <template #leftTop>
             <section class="card">
               <header>题目描述
-                <div class="tools">
-                  <button aria-label="缩小题面字号" :disabled="layout.font <= 12" @click="layout.font -= 2">A−</button>
-                  <button title="恢复默认字号" @click="layout.font = 16">{{ layout.font }}px</button>
-                  <button aria-label="放大题面字号" :disabled="layout.font >= 26" @click="layout.font += 2">A+</button>
-                </div>
+                <FontSizeSelect :size="layout.font" label="题面字号" @change="layout.font = $event" />
               </header>
               <article v-if="problem" :key="problem.id" class="body statement" :style="{ fontSize: layout.font + 'px' }">
                 <template v-if="written">
@@ -192,6 +188,7 @@
 <script>
 import { ElMessageBox } from 'element-plus'
 import api from '@oj/api'
+import FontSizeSelect from '@oj/components/FontSizeSelect.vue'
 import SelfTestCases from '@oj/components/SelfTestCases.vue'
 import { processMathContent } from '@oj/components/problemMath'
 import ExamAnswerInput from './ExamAnswerInput.vue'
@@ -202,7 +199,7 @@ import examDrafts, { readJSON, readLocal, writeLocal } from './examDrafts'
 
 export default {
   name: 'ExamPage',
-  components: { SelfTestCases, ExamAnswerInput, CodeMirror, ExamLayout },
+  components: { FontSizeSelect, SelfTestCases, ExamAnswerInput, CodeMirror, ExamLayout },
   mixins: [examDrafts],
   data () {
     return {

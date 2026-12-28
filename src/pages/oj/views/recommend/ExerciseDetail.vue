@@ -225,7 +225,7 @@
     </div>
 
     <!-- ============ 排名弹窗 ============ -->
-    <el-dialog title="本次题集排名" :visible.sync="rankingDialogVisible" width="640px" custom-class="ranking-dialog">
+    <el-dialog title="本次题集排名" v-model="rankingDialogVisible" width="640px" custom-class="ranking-dialog">
       <div v-loading="rankingLoading">
         <div v-if="rankingData" class="ranking-summary">
           <div class="rank-item">
@@ -259,7 +259,12 @@
       <template #footer><div><el-button @click="rankingDialogVisible = false">关闭</el-button></div></template>
     </el-dialog>
 
-    <div v-if="!loading && !questions.length && phase !== 'done'" class="empty-hint">
+    <div v-if="loadError" role="alert" class="empty-hint">
+      <p>{{ loadError }}</p>
+      <el-button @click="submissionId ? loadReport() : loadDetail()">重新加载</el-button>
+      <el-button @click="backToList">返回列表</el-button>
+    </div>
+    <div v-else-if="!loading && !questions.length && phase !== 'done'" class="empty-hint">
       <el-icon-warning-outline/>
       <p>未找到试题内容</p>
     </div>
@@ -295,6 +300,8 @@ export default {
   data () {
     return {
       loading: false,
+      loadError: '',
+      disposed: false,
       submitting: false,
       grading: false,
       phase: 'loading', // loading | answering | submitted | grading | done
@@ -352,16 +359,24 @@ export default {
     this.loadDetail()
   },
   beforeUnmount () {
+    this.disposed = true
     this.clearTimer()
     this.clearJudgePoll()
   },
   methods: {
-    loadDetail () {
+    async loadDetail () {
+      if (this.loading) return
       this.loading = true
+      this.loadError = ''
       const id = this.$route.params.id
-      api.getExerciseSetDetail(id).then(res => {
+      try {
+        // 开始作答的响应已包含有序题目和题集信息，无需先下载一次完整题面。
+        const res = await api.startExercise(id)
         const d = res.data.data || res.data
-        this.set = d
+        if (this.disposed) return
+        this.set = d.exercise_set || (await api.getExerciseSetDetail(id)).data
+        if (this.disposed) return
+        this.submissionId = d.submission_id
         this.questions = (d.questions || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0))
         this.questions.forEach(q => {
           if (q.question_type === 'fill_blank') {
@@ -370,45 +385,36 @@ export default {
           }
           if (q.question_type === 'code' && q.problem_detail) {
             // 代码题：默认使用第一种语言；编程填空题的答案同样是空位数组
-            const lang = q.problem_detail.languages[0]
+            const lang = q.problem_detail.languages?.[0] || ''
             this.codeLangs[q.id] = lang
             this.answers[q.id] = this.isFillBlankCode(q)
-              ? Array.from({ length: (String(q.problem_detail.template[lang] || '').match(/_{3,}/g) || []).length }, () => '')
-              : (q.problem_detail.template[lang] || '')
+              ? Array.from({ length: (String(q.problem_detail.template?.[lang] || '').match(/_{3,}/g) || []).length }, () => '')
+              : (q.problem_detail.template?.[lang] || '')
           }
         })
         this.phase = 'answering'
-        // 调用 start 创建/获取作答记录，并校验 max_attempts 和限时
-        return api.startExercise(id).then(sr => {
-          const sd = sr.data.data || sr.data
-          this.submissionId = sd.submission_id
-          // 基于服务器开始时间计算剩余时间
-          if (sd.time_limit) {
-            const startTime = sd.create_time ? new Date(sd.create_time).getTime() : Date.now()
-            const elapsed = Math.floor((Date.now() - startTime) / 1000)
-            const remain = sd.time_limit * 60 - elapsed
-            if (remain <= 0) {
-              this.$message.warning('作答时间已到，自动提交')
-              this.doSubmit()
-            } else {
-              this.startTimer(remain)
-            }
+        if (d.time_limit) {
+          const elapsed = Math.floor((Date.now() - Date.parse(d.create_time)) / 1000)
+          const remain = d.time_limit * 60 - (Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0)
+          if (remain <= 0) {
+            this.$message.warning('作答时间已到，自动提交')
+            this.doSubmit()
+          } else {
+            this.startTimer(remain)
           }
-        }).catch((err) => {
-          // 已达最大次数：直接展示最近一次提交的报告，避免空白页
-          const d = (err && err.response && err.response.data) || {}
-          if (d.submission_id) {
-            this.submissionId = d.submission_id
-            this.loadReport()
-            return
-          }
-          this.$message.error(d.error || '开始作答失败')
-          this.phase = 'done'
-          this.report = null
-        })
-      }).catch(() => {
-        this.$message.error('加载试题失败')
-      }).finally(() => { this.loading = false })
+        }
+      } catch (err) {
+        if (this.disposed) return
+        const data = err.response?.data || err.data || {}
+        if (data.submission_id) {
+          this.submissionId = data.submission_id
+          await this.loadReport()
+        } else {
+          this.loadError = data.error || '题集加载失败，请重试'
+        }
+      } finally {
+        this.loading = false
+      }
     },
     onSubmit () {
       if (this.answeredCount === 0) {
@@ -577,8 +583,11 @@ export default {
     },
     loadReport () {
       if (!this.submissionId) return
-      api.getExerciseReport(this.submissionId).then(res => {
+      this.loadError = ''
+      return api.getExerciseReport(this.submissionId).then(res => {
+        if (this.disposed) return
         const d = res.data.data || res.data
+        if (d.exercise_set) this.set = { ...this.set, ...d.exercise_set }
         this.report = d
         if (d.total_score != null) this.currentScore = d.total_score
         this.phase = 'done'
@@ -586,14 +595,14 @@ export default {
         this.pendingJudge = !!d.pending_judge
         if (this.pendingJudge) this.pollJudge()
       }).catch(() => {
-        this.$message.error('加载报告失败')
+        this.loadError = '加载报告失败，请重试'
         this.phase = 'done'
       })
     },
     startTimer (seconds) {
       this.remainSeconds = seconds
-      this.timerActive = true
       this.clearTimer()
+      this.timerActive = true
       this._timer = setInterval(() => {
         this.remainSeconds--
         if (this.remainSeconds <= 0) {

@@ -38,10 +38,7 @@
           <Icon type="ios-flash"></Icon>
           {{$t('m.Immersive_Practice')}}
         </Menu-item>
-        <Menu-item name="/forum">
-          <Icon type="ios-people"></Icon>
-          {{$t('m.Community')}}
-        </Menu-item>
+        <!-- 社区暂不在导航栏展示，保留 /forum 路由。 -->
         <!-- <Submenu name="rank">
           <template #title>
             <Icon type="ios-trophy"></Icon>
