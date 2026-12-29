@@ -1,10 +1,21 @@
 <template>
   <main class="exam-room">
+    <aside v-if="notice" class="proctor-notice" :class="{ personal: notice.kind === 'warn' }" role="alert">
+      <header>
+        <strong>{{ notice.kind === 'warn' ? '监考教师警告' : '考场广播' }}</strong>
+        <span>{{ notice.time.slice(11) }}</span>
+      </header>
+      <p>{{ notice.message }}</p>
+      <button class="primary" :disabled="checking || !online" @click="checkSession(notice.id)">
+        {{ online ? '我已知晓' : '请联网确认' }}
+      </button>
+    </aside>
     <section v-if="!exam || ended || blocked" class="gate">
       <div class="gate-card">
         <div class="eyebrow">{{ session?.exam_type === 'homework' ? '班级作业' : '班级考试' }}</div>
         <h1>{{ session?.title || (failed ? '无法加载考试' : '正在读取考试安排…') }}</h1>
         <template v-if="ended">
+          <h2 v-if="session?.forced" class="warning">监考教师已强制交卷</h2>
           <p>{{ ended === 'submitted' ? '已交卷，不能继续作答。如教师已恢复答卷，请刷新页面。' : '作答时间已到，试卷已封存。如已获延时，请刷新页面。' }}</p>
           <p>文字题按最后同步的答案计分，编程题按已提交的代码计分。</p>
         </template>
@@ -13,9 +24,15 @@
           <p v-if="!online">网络已断开，恢复连接后将自动核对。作答暂时锁定。</p>
           <p v-else>作答暂时锁定。若教师已批准延时，核对后将自动恢复。</p>
         </template>
+        <template v-else-if="paused">
+          <h2>监考教师已暂停你的作答</h2>
+          <p>请等待教师恢复作答，页面会自动更新。计时继续，剩余 <strong>{{ clock }}</strong>。</p>
+          <p v-if="unsynced.length">有 {{ unsynced.length }} 份草稿待同步，恢复后将重试，请勿关闭页面。</p>
+          <p v-if="connectionLost || !online" class="warning">连接中断，请检查网络。</p>
+        </template>
         <template v-else-if="blocked">
           <h2>已退出全屏，请返回全屏继续作答</h2>
-          <p>作答计时仍在继续，剩余 <strong>{{ clock }}</strong>。本次离开已在本机记录。</p>
+          <p>作答计时仍在继续，剩余 <strong>{{ clock }}</strong>。</p>
         </template>
         <template v-else-if="session">
           <p v-if="session.description" class="description">{{ session.description }}</p>
@@ -34,10 +51,11 @@
           </ul>
           <p v-if="session.state === 'waiting'">尚未开考，开始后请刷新。</p>
         </template>
+        <p v-if="monitorMessage" class="warning" role="status">{{ monitorMessage }}</p>
         <p v-if="error" class="warning" role="alert">{{ error }}</p>
         <div class="gate-actions">
           <button v-if="!exam || ended || exam.exit_policy === 'allow'" :disabled="entering" @click="leave">返回班级</button>
-          <button v-if="verifyingDeadline" class="primary" :disabled="checking || !online" @click="checkSession">重新核对</button>
+          <button v-if="verifyingDeadline || paused" class="primary" :disabled="checking || !online" @click="checkSession">重新核对</button>
           <button v-else-if="failed || session?.state === 'waiting'" class="primary" @click="checkSession">重新检查</button>
           <button v-else-if="session && !ended" class="primary" :disabled="entering || !online" @click="begin">
             {{ !online ? '网络已断开' : entering ? '正在进入…' : startLabel }}
@@ -51,6 +69,7 @@
         <strong class="room-title" :title="exam.title">{{ exam.title }}</strong>
         <strong class="timer" :class="{warning: remainSeconds < 300}">{{ clock }}</strong>
         <span v-if="!online" class="warning">离线 · 仅本地保存</span>
+        <span v-else-if="connectionLost" class="warning">连接异常 · 正在重连</span>
         <span v-else-if="unsynced.length" class="sync-label">{{ unsynced.length }} 份草稿待同步</span>
         <button class="minor" @click="layout = { ...defaults }">重置布局</button>
         <button v-if="!exam.require_fullscreen" class="minor" @click="toggleFullscreen">{{ fullscreen ? '退出全屏' : '全屏' }}</button>
@@ -75,6 +94,7 @@
             <p>代码提交 {{ exam.my_submissions_used }}{{ exam.max_submissions ? ' / ' + exam.max_submissions : '' }} 次</p>
             <p v-if="exam.anti_switch_screen">切屏记录 {{ switchCount }} 次</p>
             <p v-if="exam.require_fullscreen">退出全屏 {{ exitCount }} 次</p>
+            <p v-if="monitorMessage" class="warning" role="status">{{ monitorMessage }}</p>
             <p v-if="exam.disable_ai">本场禁用站内 AI</p>
             <p v-if="exam.is_late" class="warning">当前处于迟交时段</p>
           </footer>
@@ -186,6 +206,8 @@
 </template>
 
 <script>
+import { markRaw } from 'vue'
+import { MonitorQueue, retryDelay, transient } from './examMonitor'
 import { ElMessageBox } from 'element-plus'
 import api from '@oj/api'
 import FontSizeSelect from '@oj/components/FontSizeSelect.vue'
@@ -205,15 +227,24 @@ export default {
     return {
       defaults, layout: { ...defaults }, session: null, exam: null, ended: '', failed: false, error: '',
       checking: false, verifyingDeadline: false, entering: false, online: navigator.onLine, fullscreen: !!document.fullscreenElement,
+      monitor: null, monitorStatus: {}, failures: 0, connectionLost: false,
       remainSeconds: 0, deadline: 0, switchCount: 0, exitCount: 0, disposed: false,
       problem: null, currentProblem: null, problemLoading: false, generation: 0,
       theme: 'solarized', rank: null, submitting: false, mySubmissions: [], subLoading: false
     }
   },
   computed: {
+    monitorMessage () {
+      if (this.monitorStatus.rejected) return '部分监考记录未被接收，请联系老师'
+      if (this.monitorStatus.storageError) return '浏览器存储不可用，待传记录可能在刷新后丢失'
+      if (this.monitorStatus.pending) return this.monitorStatus.pending + ' 条监考记录待同步'
+      return ''
+    },
     examId () { return this.$route.params.examId },
     layoutKey () { return 'exam_layout_' + this.$store.getters.user.id },
-    blocked () { return this.verifyingDeadline || (!!this.exam?.require_fullscreen && !this.fullscreen && !this.ended) },
+    paused () { return this.session?.state === 'paused' && !this.ended },
+    notice () { return this.exam && !this.ended && this.session?.notices?.[0] },
+    blocked () { return this.paused || this.verifyingDeadline || (!!this.exam?.require_fullscreen && !this.fullscreen && !this.ended) },
     startLabel () {
       if (this.blocked) return '返回全屏继续作答'
       return (this.session.require_fullscreen ? '全屏' : '') + (this.session.state === 'active' ? '继续作答' : '开始作答')
@@ -253,10 +284,8 @@ export default {
       for (const key of ['left', 'right', 'width', 'font']) this.resize(key, saved[key])
       this.layout.collapsed = !!saved.collapsed
     }
-    this.eventQueue = []
     this.checkSession()
     this.tickTimer = setInterval(this.tick, 500)
-    this.syncTimer = setInterval(this.reconnect, 20000)
     document.addEventListener('fullscreenchange', this.onFullscreen)
     document.addEventListener('visibilitychange', this.onVisibility)
     window.addEventListener('online', this.reconnect)
@@ -281,7 +310,8 @@ export default {
     this.generation++
     this.flushDrafts()
     clearInterval(this.tickTimer)
-    clearInterval(this.syncTimer)
+    this.monitor?.stop()
+    clearTimeout(this.syncTimer)
     clearTimeout(this.pollTimer)
     this.observer?.disconnect()
     for (const d of Object.values(this.drafts)) clearTimeout(d.timer)
@@ -300,8 +330,9 @@ export default {
       const [min, max] = { left: [26, 87], right: [35, 88], width: [26, 72], font: [12, 26] }[key]
       this.layout[key] = Math.max(min, Math.min(max, n))
     },
-    async checkSession () {
-      if (this.ended || this.checking) return
+    async checkSession (ackId) {
+      if (this.ended || this.checking || this.disposed) return
+      clearTimeout(this.syncTimer)
       if (!this.online) {
         if (!this.exam) {
           this.failed = true
@@ -312,18 +343,39 @@ export default {
       this.checking = true
       const start = Date.now()
       try {
-        const s = (await api.getExamSession(this.examId, !!this.exam)).data.data
+        const s = (await api.getExamSession(this.examId, !!this.exam, typeof ackId === 'string' ? ackId : undefined)).data.data
         if (this.disposed || this.ended || start < this.enteredAt) return
+        const wasPaused = this.paused
         this.session = s
         this.failed = false
         this.error = ''
         if (['expired', 'submitted'].includes(s.state)) return this.seal(s.state)
-        if (s.state === 'active') this.setClock(s.remain_seconds)
+        this.failures = 0
+        if (s.state === 'active' || s.state === 'paused') {
+          this.setClock(s.remain_seconds)
+          if (this.online && this.monitor) {
+            this.connection(false)
+            this.monitor.resume()
+          }
+        }
+        if (wasPaused && !this.paused && this.exam) {
+          this.flushDrafts()
+          if (this.currentProblem && !this.problem) this.switchProblem(this.currentProblem)
+        }
         if (this.exam) this.exam.is_late = s.is_late
       } catch (err) {
+        if (this.disposed || this.ended || start < this.enteredAt) return
+        this.failures++
+        if (transient(err)) this.connection(true)
         if (!this.exam) this.failed = true
         this.error = err?.data?.data || '检查失败，请确认网络连接后重试。'
-      } finally { this.checking = false }
+      } finally {
+        this.checking = false
+        if (!this.ended && !this.disposed) {
+          const live = (this.exam || this.paused) && this.session?.exam_type === 'exam'
+          this.syncTimer = setTimeout(this.reconnect, this.failures ? Math.min(20000, retryDelay(this.failures)) : live ? 5000 : 20000)
+        }
+      }
     },
     setClock (seconds) {
       this.verifyingDeadline = false
@@ -342,11 +394,14 @@ export default {
     seal (state) {
       this.verifyingDeadline = false
       this.ended = state
+      clearTimeout(this.syncTimer)
+      if (this.monitorStatus.pending) this.monitorStatus = { rejected: true }
+      this.monitor?.stop(true)
       clearTimeout(this.pollTimer)
       this.closeFullscreen()
     },
     async begin () {
-      if (this.entering || this.ended) return
+      if (this.entering || this.ended || this.paused) return
       this.entering = true
       this.error = ''
       try {
@@ -365,6 +420,20 @@ export default {
         this.setClock(this.exam.remain_seconds)
         this.switchCount = this.exam.monitor_counts?.switch_screen || 0
         this.exitCount = this.exam.monitor_counts?.fullscreen_exit || 0
+        this.monitor = markRaw(new MonitorQueue(this.exam,
+          async record => {
+            const response = await api.reportExamEvent(record)
+            const count = response.data.data?.count
+            if (this.disposed || !Number.isInteger(count)) return
+            if (record.event_type === 'switch_screen') this.switchCount = Math.max(this.switchCount, count)
+            if (record.event_type === 'fullscreen_exit') this.exitCount = Math.max(this.exitCount, count)
+          }, status => { this.monitorStatus = status }))
+        this.monitor.online = this.online
+        this.connection(!this.online)
+        if (this.exam.anti_switch_screen) this.trackVisibility()
+        this.monitor.flush()
+        // 入场后立即切换到考中轮询，避免沿用入场页的首个 20 秒定时器。
+        if (this.exam.exam_type === 'exam') this.checkSession()
         for (const d of this.exam.pending_drafts || []) this.pending[d.problem_id + '_' + d.language] = true
         this.onFullscreen()
         const last = Number(readLocal(this.draftKey + '_lang'))
@@ -392,52 +461,36 @@ export default {
     onFullscreen () {
       this.fullscreen = !!document.fullscreenElement
       if (!this.exam?.require_fullscreen || this.ended || this.leaving) return
-      const key = this.draftKey + '_fullscreenExit'
-      if (!this.fullscreen && !this.lastExit) {
-        this.lastExit = Date.now()
-        writeLocal(key, String(this.lastExit))
+      if (this.monitor.interval('fullscreen_exit', !this.fullscreen, 'fullscreen_return') && !this.fullscreen) {
         this.exitCount++
         this.flushDrafts()
-        this.report('fullscreen_exit')
-      } else if (this.fullscreen) {
-        const last = this.lastExit || Number(readLocal(key))
-        if (last) {
-          this.lastExit = 0
-          writeLocal(key, '')
-          this.report('fullscreen_return', Math.max(0, Math.round((Date.now() - last) / 1000)))
-        }
+      }
+    },
+    trackVisibility () {
+      if (this.monitor.interval('switch_screen', document.hidden, 'screen_return') && document.hidden) {
+        this.switchCount++
       }
     },
     onVisibility () {
-      if (!this.exam || this.ended) return
-      if (document.hidden) {
-        this.flushDrafts()
-        if (this.exam.anti_switch_screen) {
-          this.switchCount++
-          this.report('switch_screen')
-        }
-      } else this.reconnect()
+      if (this.ended || this.leaving) return
+      if (this.exam?.anti_switch_screen) this.trackVisibility()
+      if (document.hidden) this.flushDrafts()
+      else this.reconnect()
     },
-    report (event, duration) {
-      this.eventQueue.push({ exam_id: this.examId, event_type: event, duration })
-      this.sendEvents()
-    },
-    async sendEvents () {
-      if (!this.online || this.reporting || this.ended) return
-      this.reporting = true
-      try {
-        while (this.eventQueue.length) {
-          await api.reportExamEvent(this.eventQueue[0])
-          this.eventQueue.shift()
-        }
-      } catch { /* 恢复网络后重试 */ } finally { this.reporting = false }
+    connection (lost) {
+      this.connectionLost = lost
+      if (this.exam?.exam_type === 'exam') this.monitor?.interval('connection_lost', lost, 'connection_restored')
     },
     reconnect () {
+      if (this.ended || this.disposed) return
       const offline = !this.online
       this.online = navigator.onLine
-      if (!this.online || this.ended || this.disposed) return
+      if (!this.online) {
+        if (this.monitor) this.monitor.online = false
+        this.connection(true)
+        return
+      }
       this.checkSession()
-      this.sendEvents()
       this.flushDrafts()
       if (offline && this.problem) this.loadSubmissions()
       else if (offline && this.currentProblem && !this.problemLoading) this.switchProblem(this.currentProblem)
@@ -544,6 +597,11 @@ export default {
         await this.flushDrafts()
         if (this.blocked || this.ended) return
         if (this.unsynced.some(d => d.pid < 0)) return this.$Message.warning('仍有文字题未同步，请检查网络或解决作答冲突后再交卷')
+        // Give outstanding events a chance to arrive without blocking hand-in on a bad connection.
+        if (this.monitorStatus.pending) {
+          await Promise.race([this.monitor.resume(), new Promise(resolve => setTimeout(resolve, 1500))])
+          if (this.blocked || this.ended) return
+        }
         await api.finishExam(this.examId, exit)
         this.seal('submitted')
         if (exit) this.leave()

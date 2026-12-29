@@ -101,7 +101,7 @@ export default {
       this.syncDraft(d)
     },
     syncDraft (d) {
-      if (!d || !d.dirty || d.conflict || this.ended || !this.online) return
+      if (!d || !d.dirty || d.conflict || this.ended || this.paused || !this.online) return
       if (d.saving) return d.saving
       clearTimeout(d.timer)
       const code = d.code

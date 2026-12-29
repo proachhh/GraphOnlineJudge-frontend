@@ -6,7 +6,7 @@
         <button class="text-action" :disabled="loading || busy" @click="load">刷新</button>
         <template v-if="book?.is_teacher">
           <button v-if="book.can_makeup" class="secondary" :disabled="loading || busy" @click="openMakeup">安排补考</button>
-          <button class="secondary" @click="exportCsv">导出 CSV</button>
+          <button v-if="tab !== 'monitor'" class="secondary" @click="exportCsv">导出 CSV</button>
           <button v-if="book.can_release && ['ended', 'scored'].includes(book.phase)"
                   class="class-submit" :disabled="loading || busy" @click="release">
             {{ book.score_public ? '撤回成绩' : '公布成绩' }}
@@ -21,12 +21,12 @@
         <div class="meta-row">
           <span class="badge" :class="book.score_public ? 'running' : 'pending'">{{ phase }}</span>
           <span>{{ homework ? '作业' : '考试' }} · {{ book.rule_type }} · {{ book.paper_count }} 套卷</span>
-          <span v-if="book.is_teacher && scopeId" class="muted">当前班级</span>
-          <span v-else-if="book.is_teacher" class="muted">所管理班级</span>
+          <span v-if="book.is_teacher && scopeId && tab !== 'live'" class="muted">当前班级</span>
+          <span v-else-if="book.is_teacher && tab !== 'live'" class="muted">所管理班级</span>
         </div>
       </header>
       <template v-if="book.is_teacher">
-        <div v-if="tab !== 'live'" class="overview">
+        <div v-if="tab !== 'live' && tab !== 'monitor'" class="overview">
           <span>已入场 <b>{{ book.stats.attended }} / {{ book.stats.count }}</b></span>
           <span>缺考 <b>{{ book.stats.absent }}</b></span>
           <span>待判 <b>{{ book.stats.pending }}</b></span>
@@ -95,17 +95,7 @@
         <ExamLive v-else-if="tab === 'live'" :key="context" :exam-id="eid" :class-id="scopeId" @changed="load" />
         <ExamInsights v-else-if="tab === 'insights'" :key="seq" :exam-id="eid" :class-id="scopeId" :phase="book.phase" teacher />
         <GradeAnalysis v-else-if="tab === 'stats'" :stats="book.stats" />
-        <template v-else-if="tab === 'monitor'">
-          <div v-if="!logs?.length" class="empty">{{ logs == null ? '正在读取监考记录…' : logs === false ? '监考记录加载失败，请刷新重试。' : '暂无监考记录' }}</div>
-          <div v-else class="table-wrap">
-            <table><thead><tr><th>用户名</th><th>事件</th><th>详情</th><th>时间</th></tr></thead>
-              <tbody><tr v-for="(e, i) in logs" :key="i">
-                <td>{{ e.username }}</td><td>{{ events[e.event_type] || e.event_type }}</td>
-                <td>{{ e.detail || '—' }}</td><td>{{ e.create_time }}</td>
-              </tr></tbody>
-            </table>
-          </div>
-        </template>
+        <MonitorReport v-else-if="tab === 'monitor'" :key="seq" :exam-id="eid" :class-id="scopeId" :homework="homework" />
         <template v-else>
           <div v-if="!book.release_events.length" class="empty">暂无手动公布或撤回记录</div>
           <div v-else class="table-wrap">
@@ -178,19 +168,19 @@ import GradeAnalysis from './GradeAnalysis.vue'
 import ExamQuestion from './ExamQuestion.vue'
 import ExamReview from './ExamReview.vue'
 import { phases } from './examPlan'
+import MonitorReport from './MonitorReport.vue'
 import './classroom.less'
 
 export default {
   name: 'ExamScore',
-  components: { ExamLive, ExamInsights, ExamQuestion, GradeAnalysis, ExamReview },
+  components: { ExamLive, MonitorReport, ExamInsights, ExamQuestion, GradeAnalysis, ExamReview },
   props: { embedded: Boolean, startLive: Boolean, classId: [Number, String], examId: [Number, String] },
   emits: ['back', 'create-exam'],
   data: () => ({
     makeup: false, selectedUsers: [], solution: null,
-    tab: 'rows', book: null, logs: null, busy: false, loading: true, seq: 0, keyword: '', filter: '', paper: 0, selection: null,
+    tab: 'rows', book: null, busy: false, loading: true, seq: 0, keyword: '', filter: '', paper: 0, selection: null,
     filters: { working: '作答中', submitted: '已交卷', closed: '已封卷', not_entered: '未入场', pending: '待判', absent: '缺考', is_late: '迟交', adjusted: '已调分' },
-    tabs: [['rows', '阅卷与成绩'], ['live', '实时监考'], ['stats', '成绩分析'], ['insights', '教学分析'], ['monitor', '监考记录'], ['history', '公布记录']],
-    events: { extend: '个人延时', reopen: '恢复作答', note: '处理备注', switch_screen: '切屏', fullscreen_exit: '退出全屏', fullscreen_return: '恢复全屏' }
+    tabs: [['rows', '阅卷与成绩'], ['live', '实时监考'], ['stats', '成绩分析'], ['insights', '教学分析'], ['monitor', '监考记录'], ['history', '公布记录']]
   }),
   computed: {
     scopeId () { return this.classId || this.$route.query.class_id },
@@ -279,13 +269,6 @@ export default {
         const res = await api.getExamScore(this.eid, this.scopeId)
         if (seq !== this.seq) return
         this.book = res.data.data
-        if (this.book.is_teacher) {
-          this.logs = null
-          try {
-            const logs = await api.getExamMonitor(this.eid, this.scopeId)
-            if (seq === this.seq) this.logs = logs.data.data
-          } catch { if (seq === this.seq) this.logs = false }
-        }
       } catch {
         if (seq === this.seq) this.book = null
       } finally {

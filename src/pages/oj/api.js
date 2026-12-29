@@ -534,7 +534,7 @@ export default {
     return ajax('school/exam/assemble/', 'post', { data })
   },
   getExamLive (examId, classId) {
-    return ajax('school/exam/live/', 'get', { params: { exam_id: examId, class_id: classId || undefined } })
+    return ajax('school/exam/live/', 'get', { quiet: true, timeout: 8000, params: { exam_id: examId, class_id: classId || undefined } })
   },
   interveneExam (data, classId) {
     return ajax('school/exam/live/', 'post', { data, params: { class_id: classId || undefined } })
@@ -545,8 +545,8 @@ export default {
   classHomework (classId, page) {
     return ajax('school/class/homework/', 'get', { params: { class_id: classId, page } })
   },
-  getExamSession (examId, heartbeat = false) {
-    if (heartbeat) return ajax('school/exam/session/', 'post', { data: { exam_id: examId } })
+  getExamSession (examId, heartbeat = false, ackId) {
+    if (heartbeat) return ajax('school/exam/session/', 'post', { quiet: true, timeout: 8000, data: { exam_id: examId, ack_id: ackId } })
     return ajax('school/exam/session/', 'get', { params: { exam_id: examId } })
   },
   enterExam (examId, fullscreen) {
@@ -573,11 +573,21 @@ export default {
   updateExamGrade (data, classId) {
     return ajax('school/exam/review/', 'post', { data, params: { class_id: classId || undefined } })
   },
-  getExamMonitor (examId, classId) {
-    return ajax('school/exam/monitor/', 'get', { params: { exam_id: examId, class_id: classId || undefined } })
+  getMonitorEvents (params) {
+    return ajax('school/exam/monitor/', 'get', { quiet: true, params: { ...params, paged: 1 } })
+  },
+  getMonitorReport (examId, classId) {
+    return ajax('school/exam/monitor/report/', 'get', { quiet: true, params: { exam_id: examId, class_id: classId || undefined } })
+  },
+  reviewMonitor (data, classId) {
+    return ajax('school/exam/monitor/report/', 'post', { data, params: { class_id: classId || undefined } })
+  },
+  getStudentMonitor (examId, classId, userId, before) {
+    return ajax('school/exam/monitor/', 'get', { quiet: true, timeout: 8000,
+      params: { exam_id: examId, class_id: classId || undefined, user_id: userId, before: before || undefined } })
   },
   reportExamEvent (data) {
-    return ajax('school/exam/monitor/', 'post', { data })
+    return ajax('school/exam/monitor/', 'post', { quiet: true, timeout: 8000, data })
   }
 }
 
@@ -610,7 +620,7 @@ function ajax (url, method, options) {
         } else if (typeof res.data.error === 'string') {
           errorMsg = res.data.error
         }
-        Message.error(errorMsg)
+        if (!options?.quiet) Message.error(errorMsg)
         reject(res)
         // 仅在 login-required 错误时跳转登录页，permission-denied 不跳转
         if (res.data.error === 'login-required') {
@@ -644,7 +654,7 @@ function ajax (url, method, options) {
       } else if (res.statusText) {
         errorMsg = res.statusText
       }
-      Message.error(errorMsg)
+      if (!options?.quiet) Message.error(errorMsg)
       if (shouldRedirect) {
         const currentPath = window.location.pathname
         if (currentPath !== '/login' && currentPath !== '/register') {
