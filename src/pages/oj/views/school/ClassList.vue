@@ -1,8 +1,15 @@
 <template>
   <section class="school-page" :class="{ embedded }">
     <header class="toolbar">
-      <h2>我的班级</h2>
+      <div>
+        <h2>{{ all ? '全校班级' : '我的班级' }}</h2>
+        <p v-if="isTeacherView" class="scope-description">
+          {{ all ? '管理员视图 · 可管理全校班级，请核对任课教师和班级编号。' :
+            isAdminRole ? '当前仅显示你创建的班级。' : '仅显示自己创建或授权有效的班级。代课前请先申请管理权限。' }}
+        </p>
+      </div>
       <div class="actions">
+        <el-button v-if="isAdminRole" :disabled="loading" @click="switchScope">{{ all ? '返回我的班级' : '查看全校班级' }}</el-button>
         <el-button :loading="loading" @click="load">刷新</el-button>
         <el-button v-if="isTeacherView" @click="grants = true">{{ isAdminRole ? '教师授权管理' : '申请管理班级' }}</el-button>
         <el-button v-if="isTeacherView" type="primary" @click="creating = true">创建班级</el-button>
@@ -29,7 +36,7 @@
       <article v-for="group in filtered" :key="group.id" class="group-card">
         <div class="toolbar">
           <span class="badge" :class="{ quiet: group.status === 'archived' }">{{ group.semester || '未设置学期' }}</span>
-          <span v-if="group.membership_status === 'active'" class="muted">{{ roleName[group.role] }}</span>
+          <span v-if="group.membership_status === 'active'" class="muted">{{ group.is_manager ? managementName[group.management] || (group.is_owner ? '我创建的' : '授权管理') : roleName[group.role] }}</span>
           <span v-else class="badge pending">{{ stateName[group.membership_status] }}</span>
         </div>
         <h3>{{ group.name }}</h3>
@@ -43,7 +50,7 @@
           <template v-if="group.membership_status === 'active'">
             <span v-if="group.status === 'archived'" class="muted">已归档</span>
             <span v-else-if="group.pending_count" class="badge pending">{{ group.pending_count }} 人待审核</span>
-            <span v-else-if="group.is_manager" class="muted">邀请码 <b>{{ group.invite_code }}</b></span>
+            <span v-else-if="group.is_manager" class="muted">{{ group.join_method === 'approval' ? '入班需审核' : '邀请码入班' }}</span>
             <span v-else class="muted">{{ group.join_method === 'approval' ? '审核入班' : '邀请码入班' }}</span>
             <button class="text-action" @click="goClass(group.id)">{{ group.status === 'archived' ? '查看归档' : '进入班级' }} →</button>
           </template>
@@ -92,11 +99,13 @@ function category (group) {
 export default {
   name: 'ClassList',
   components: { ClassForm, ClassGrants },
-  props: { embedded: Boolean, showList: Boolean },
+  props: { embedded: Boolean, initialAll: Boolean },
   emits: ['open-class'],
   data () {
     return {
-      classes: [], loading: false, failed: false, busy: false,
+      all: this.$store.getters.isAdminRole && (this.embedded ? this.initialAll : this.$route.query.scope === 'all'),
+      managementName: { created: '我创建的', authorized: '授权管理', admin: '管理员' },
+      request: 0, classes: [], loading: false, failed: false, busy: false,
       grants: false, creating: false, joining: false, tab: 'active', keyword: '',
       form: { invite_code: '', student_id: '', real_name: '' },
       roleName: { teacher: '任课教师', assistant: '助教', student: '学生' },
@@ -108,7 +117,7 @@ export default {
     isTeacherView () { return this.isTeacher || this.isAdminRole },
     tabs () {
       const tabs = [
-        { key: 'active', label: this.isTeacher && !this.isAdminRole ? '我创建的班级' : '当前班级' },
+        { key: 'active', label: this.isTeacherView && !this.all ? '我创建的班级' : '当前班级' },
         ...(this.isTeacher && !this.isAdminRole ? [{ key: 'authorized', label: '授权管理' }] : []),
         { key: 'applications', label: '入班申请' },
         { key: 'archived', label: '已归档' }
@@ -122,25 +131,38 @@ export default {
         [c.name, c.teacher, c.semester].some(v => (v || '').toLowerCase().includes(query)))
     },
     emptyText () {
-      return { active: '暂无班级', authorized: '暂无授权管理的班级', applications: '暂无入班申请', archived: '暂无归档班级' }[this.tab]
+      return { active: this.isTeacherView && !this.all ? '暂无自建班级' : '暂无班级', authorized: '暂无授权管理的班级', applications: '暂无入班申请', archived: '暂无归档班级' }[this.tab]
     }
   },
   mounted () { this.load(true) },
   methods: {
+    switchScope () {
+      this.all = !this.all
+      this.tab = 'active'
+      this.keyword = ''
+      this.classes = []
+      this.load()
+    },
     async load (initial = false) {
+      const id = ++this.request
       this.loading = true
       this.failed = false
       try {
-        this.classes = (await api.getMyClasses()).data.data
-        if (initial === true && (this.embedded ? !this.showList : this.$route.name === 'class-list' && !this.$route.query.list)) {
+        const res = await api.getMyClasses(this.all ? 'all' : 'mine')
+        if (id !== this.request) return
+        this.classes = res.data.data
+        if (this.tab === 'active' && this.isTeacher && !this.classes.some(c => category(c) === 'active') &&
+          this.classes.some(c => category(c) === 'authorized')) this.tab = 'authorized'
+        if (initial === true && !this.isAdminRole && !this.embedded && this.$route.name === 'class-list' && !this.$route.query.list) {
           const active = this.classes.filter(c => ['active', 'authorized'].includes(category(c)))
-          if (active.length === 1 && this.embedded) this.goClass(active[0].id)
-          else if (active.length === 1) this.$router.replace({ name: 'class-home', params: { classId: String(active[0].id) } })
+          if (active.length === 1) this.$router.replace({ name: 'class-home', params: { classId: String(active[0].id) } })
         }
       } catch {
+        if (id !== this.request) return
+        this.classes = []
         this.failed = true
       } finally {
-        this.loading = false
+        if (id === this.request) this.loading = false
       }
     },
     openJoin () {
@@ -182,8 +204,8 @@ export default {
       this.goClass(id)
     },
     goClass (id) {
-      if (this.embedded) this.$emit('open-class', id)
-      else this.$router.push({ name: 'class-home', params: { classId: String(id) } })
+      if (this.embedded) this.$emit('open-class', id, this.all)
+      else this.$router.push({ name: 'class-home', params: { classId: String(id) }, query: this.all ? { scope: 'all' } : {} })
     }
   }
 }
@@ -191,6 +213,7 @@ export default {
 
 <style lang="less" scoped>
 
+.scope-description { margin: 7px 0 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
 .tabs .search { margin-left: auto; }
 .tabs span { font-size: 12px; margin-left: 3px; }
 .class-grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); }

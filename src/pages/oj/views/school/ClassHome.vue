@@ -28,6 +28,7 @@
         </div>
         <div class="meta-row muted">
           <span>{{ group.semester || '未设置学期' }}</span>
+          <span v-if="group.management" class="badge">{{ { created: '班级创建者', authorized: '授权管理', admin: '管理员视图' }[group.management] }}</span>
           <span v-if="group.is_manager">班级编号 {{ group.id }}</span>
           <span>教师 {{ group.teacher }}</span>
           <span>{{ group.member_count }} 名学生</span>
@@ -180,7 +181,7 @@ export default {
   methods: {
     goBack () {
       if (this.embedded) this.$emit('back')
-      else this.$router.push({ name: 'class-list', query: { list: '1' } })
+      else this.$router.push({ name: 'class-list', query: { list: '1', scope: this.$route.query.scope } })
     },
     async loadGroup () {
       const request = ++this.detailRequest
@@ -192,7 +193,13 @@ export default {
         this.group = res.data.data
         return true
       } catch {
-        if (request === this.detailRequest) this.failed = true
+        if (request === this.detailRequest) {
+          this.failed = true
+          this.editing = false
+          this.group = this.dashboard = null
+          this.exams = []
+          this.panelRequest++
+        }
         return false
       } finally {
         if (request === this.detailRequest) this.loading = false

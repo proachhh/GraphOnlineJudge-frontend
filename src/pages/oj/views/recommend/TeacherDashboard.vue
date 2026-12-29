@@ -8,162 +8,25 @@
     <div v-else class="td-layout">
       <!-- ============ 左侧侧边栏 ============ -->
       <aside class="td-sidebar">
-        <div class="sidebar-title">
-          <el-icon-setting/>
-          <span>教师管理</span>
+        <div class="sidebar-title"><span>教师工作台</span>
+          <small>{{ $store.getters.isAdminRole ? '管理员' : '教师' }} · {{ $store.getters.user.username }}</small>
         </div>
-        <nav class="sidebar-nav">
-          <div class="nav-item" :class="{ active: activeSection === 'stats' }" @click="switchSection('stats')">
-            <el-icon-menu/>
-            <span>学情统计</span>
-          </div>
-          <div class="nav-item" :class="{ active: activeSection === 'sets' }" @click="switchSection('sets')">
-            <el-icon-document/>
-            <span>题集管理</span>
-          </div>
-          <div class="nav-item" :class="{ active: activeSection === 'bank' }" @click="switchSection('bank')">
-            <el-icon-collection/>
-            <span>试题库</span>
-          </div>
-          <div class="nav-item" :class="{ active: activeSection === 'students' }" @click="switchSection('students')">
-            <el-icon-notebook/>
-            <span>学生报告</span>
-          </div>
-          <div class="nav-item" :class="{ active: activeSection === 'check' }" @click="switchSection('check')">
-            <el-icon-search/>
-            <span>代码查重</span>
-          </div>
-          <div v-if="schoolEnabled" class="nav-item" :class="{ active: activeSection === 'class' }" @click="switchSection('class')">
-            <el-icon-setting/>
-            <span>班级与考试</span>
-          </div>
+        <nav class="sidebar-nav" aria-label="教师工作台">
+          <template v-for="item in navigation" :key="item.id">
+            <span v-if="item.group" class="nav-heading">{{ item.group }}</span>
+            <button class="nav-item" :class="{ active: section === item.id }" :aria-current="section === item.id ? 'page' : undefined"
+                    @click="switchSection(item.id)">
+              <component :is="item.icon" aria-hidden="true" />{{ item.label }}
+            </button>
+          </template>
         </nav>
+        <router-link class="home-link" to="/">← 返回首页</router-link>
       </aside>
 
       <!-- ============ 右侧内容区 ============ -->
       <main class="td-content">
-        <!-- ===== 学情统计 ===== -->
-        <template v-if="section === 'stats'">
-          <div class="content-toolbar">
-            <h2 class="content-title">学情统计</h2>
-            <el-button size="small" icon="el-icon-refresh" @click="loadStats" :loading="statsLoading">刷新</el-button>
-          </div>
-
-          <div v-loading="statsLoading" class="stats-wrap">
-            <!-- 汇总卡片 -->
-            <div class="stat-cards" v-if="stats">
-              <div class="stat-card sc-blue">
-                <el-icon-user/>
-                <div class="sc-body">
-                  <span class="sc-num">{{ stats.summary.total_students }}</span>
-                  <span class="sc-label">学生总数</span>
-                </div>
-              </div>
-              <div class="stat-card sc-cyan">
-                <el-icon-document/>
-                <div class="sc-body">
-                  <span class="sc-num">{{ stats.summary.total_sets }}</span>
-                  <span class="sc-label">题集数 / 已发布 {{ stats.summary.published_sets }}</span>
-                </div>
-              </div>
-              <div class="stat-card sc-green">
-                <el-icon-edit/>
-                <div class="sc-body">
-                  <span class="sc-num">{{ stats.summary.total_submissions }}</span>
-                  <span class="sc-label">总提交数 / 已评 {{ stats.summary.graded_submissions }}</span>
-                </div>
-              </div>
-              <div class="stat-card sc-purple">
-                <el-icon-rank/>
-                <div class="sc-body">
-                  <span class="sc-num">{{ stats.summary.avg_score }}</span>
-                  <span class="sc-label">平均分</span>
-                </div>
-              </div>
-              <div class="stat-card sc-red">
-                <el-icon-circle-check/>
-                <div class="sc-body">
-                  <span class="sc-num">{{ stats.summary.pass_rate }}%</span>
-                  <span class="sc-label">及格率</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 图表区 -->
-            <div class="charts-row" v-if="stats">
-              <div class="chart-card">
-                <h3 class="chart-title">提交趋势（近 14 天）</h3>
-                <div class="chart-box" ref="trendChart"></div>
-              </div>
-              <div class="chart-card">
-                <h3 class="chart-title">成绩分布</h3>
-                <div class="chart-box" ref="scoreDistChart"></div>
-              </div>
-            </div>
-            <div class="charts-row" v-if="stats">
-              <div class="chart-card">
-                <h3 class="chart-title">知识点题集分布</h3>
-                <div class="chart-box" ref="topicChart"></div>
-              </div>
-              <div class="chart-card">
-                <h3 class="chart-title">难度分布</h3>
-                <div class="chart-box" ref="diffChart"></div>
-              </div>
-            </div>
-
-            <!-- Top 学生 + 近期提交 -->
-            <div class="charts-row" v-if="stats">
-              <div class="chart-card chart-card-table">
-                <h3 class="chart-title">Top 学生（按平均分）</h3>
-                <el-table :data="stats.top_students" size="small" empty-text="暂无数据">
-                  <el-table-column type="index" label="#" width="50"></el-table-column>
-                  <el-table-column prop="username" label="学生" min-width="120"></el-table-column>
-                  <el-table-column prop="sub_count" label="提交数" width="90"></el-table-column>
-                  <el-table-column label="平均分" width="100">
-                    <template #default="{row}">
-                      <el-tag size="mini" :type="row.avg_score >= 80 ? 'success' : (row.avg_score >= 60 ? 'warning' : 'danger')">{{ row.avg_score }}</el-tag>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="操作" width="100">
-                    <template #default="{row}">
-                      <el-button size="mini" type="primary" plain @click="jumpStudentReport(row)">查看</el-button>
-                    </template>
-                  </el-table-column>
-                </el-table>
-              </div>
-              <div class="chart-card chart-card-table">
-                <h3 class="chart-title">近期提交</h3>
-                <el-table :data="stats.recent_submissions" size="small" empty-text="暂无数据">
-                  <el-table-column prop="username" label="学生" width="110"></el-table-column>
-                  <el-table-column label="题集" min-width="140">
-                    <template #default="{row}">
-                      <span class="recent-title">{{ row.title }}</span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="得分" width="80">
-                    <template #default="{row}">{{ row.score != null ? row.score : '-' }}</template>
-                  </el-table-column>
-                  <el-table-column label="状态" width="90">
-                    <template #default="{row}">
-                      <el-tag size="mini" :type="row.status === 'graded' ? 'success' : 'warning'">{{ statusText(row.status) }}</el-tag>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="时间" min-width="140">
-                    <template #default="{row}">{{ row.created | localtime }}</template>
-                  </el-table-column>
-                </el-table>
-              </div>
-            </div>
-
-            <div v-if="stats && !stats.summary.total_submissions" class="stats-empty">
-              <el-icon-tickets/>
-              <p>暂无提交数据，待学生开始作答后将自动统计</p>
-            </div>
-          </div>
-        </template>
-
         <!-- ===== 题集管理 ===== -->
-        <template v-else-if="section === 'sets'">
+        <template v-if="section === 'sets'">
           <!-- 列表视图 -->
           <div v-if="!editingSet" class="set-list-view">
             <div class="content-toolbar">
@@ -297,10 +160,23 @@
 
         <!-- ===== 学生报告 ===== -->
         <template v-else-if="section === 'students'">
-          <div class="content-toolbar">
+          <div class="content-toolbar report-toolbar">
             <h2 class="content-title">学生报告</h2>
+            <el-select v-if="schoolEnabled" v-model="reportClassId" filterable aria-label="按班级筛选"
+                       no-match-text="未找到班级" @change="loadStudents">
+              <el-option value="" :label="$store.getters.isAdminRole ? '全校学生' : '全部管理班级'" />
+              <el-option v-for="c in reportClasses" :key="c.id" :value="c.id"
+                         :label="[c.name, c.semester, '#' + c.id].filter(Boolean).join(' · ')" />
+            </el-select>
+            <el-button size="small" :loading="studentsLoading" @click="loadStudents">刷新</el-button>
           </div>
-          <el-table :data="students" v-loading="studentsLoading" stripe style="width: 100%">
+          <p class="report-caption" v-if="!studentsLoading && !studentLoadFailed">
+            共 {{ students.length }} 名学生 · {{ $store.getters.isAdminRole ? '统计个人题集练习' : '仅统计本人创建的题集' }}，不含考试成绩
+          </p>
+          <el-table :data="students" v-loading="studentsLoading" stripe
+                    :empty-text="studentLoadFailed ? '加载失败，请刷新重试' : '暂无符合条件的学生'">
+            <el-table-column v-if="reportClassId" label="学号" min-width="120" prop="student_id" sortable />
+            <el-table-column v-if="reportClassId" label="姓名" min-width="100" prop="real_name" />
             <el-table-column prop="username" label="用户名" min-width="140"></el-table-column>
             <el-table-column prop="exercise_count" label="题集提交" width="130"></el-table-column>
             <el-table-column prop="avg_score" label="平均分" width="100">
@@ -318,7 +194,7 @@
         <template v-else-if="section === 'class' && schoolEnabled">
           <ClassHome v-if="classNav && classNav.view === 'home'" :key="'home-' + classNav.classId"
                      embedded :class-id="String(classNav.classId)"
-                     :initial-tab="classNav.tab" @back="classNav = { view: 'list' }"
+                     :initial-tab="classNav.tab || 'exams'" @back="classNav = { view: 'list' }"
                      @create-exam="classNav = { view: 'exam-create', classId: classNav.classId, planId: $event }"
                      @create-homework="classNav = { view: 'exam-create', classId: classNav.classId, homework: true }"
                      @open-score="(id, live) => classNav = { view: 'exam-score', examId: id, fromClassId: classNav.classId, live }" />
@@ -330,7 +206,7 @@
                      embedded :exam-id="String(classNav.examId)" :start-live="classNav.live" :class-id="classNav.fromClassId"
                      @create-exam="classNav = { view: 'exam-create', classId: classNav.fromClassId, planId: $event }"
                      @back="classNav = { view: 'home', classId: classNav.fromClassId }" />
-          <ClassList v-else embedded :show-list="classNav?.view === 'list'" @open-class="classNav = { view: 'home', classId: $event }" />
+          <ClassList v-else embedded :initial-all="allClasses" @open-class="(id, all) => { allClasses = all; classNav = { view: 'home', classId: id } }" />
         </template>
 
         <!-- ===== 代码查重 ===== -->
@@ -341,7 +217,7 @@
           <div class="check-toolbar">
             <el-input v-model="checkProblemId" placeholder="输入题目 ID" style="width: 200px" clearable></el-input>
             <el-button type="primary" size="small" icon="el-icon-search" @click="runCodeCheck" :loading="checkLoading">开始查重</el-button>
-            <span class="check-hint">对比该题目所有 AC 提交的代码相似度（阈值 60%）</span>
+            <span class="check-hint">{{ $store.getters.isAdminRole ? '全校学生' : '所管理班级的在读学生' }} · 仅对比普通练习的通过代码（阈值 60%）</span>
           </div>
           <div v-loading="checkLoading">
             <div v-if="checkResults !== null" class="check-summary">
@@ -382,7 +258,7 @@
     <question-picker :visible="bankPickerVisible" @close="bankPickerVisible = false" @select="addBankQuestions"></question-picker>
 
     <!-- ============ AI 生成题目弹窗 ============ -->
-    <el-dialog title="AI 一键生成题目" :visible.sync="aiDialogVisible" width="560px" :close-on-click-modal="false" custom-class="dash-dialog">
+    <el-dialog title="AI 一键生成题目" v-model="aiDialogVisible" width="560px" :close-on-click-modal="false" custom-class="dash-dialog">
       <el-form :model="aiForm" label-width="90px" size="small">
         <el-form-item label="知识点">
           <el-select v-model="aiForm.topic" placeholder="选择或输入知识点" filterable allow-create style="width:100%">
@@ -424,7 +300,7 @@
     </el-dialog>
 
     <!-- ============ 提交记录弹窗 ============ -->
-    <el-dialog title="学生提交记录" :visible.sync="subDialogVisible" width="720px" custom-class="dash-dialog">
+    <el-dialog title="学生提交记录" v-model="subDialogVisible" width="720px" custom-class="dash-dialog">
       <el-table :data="submissions" v-loading="subsLoading" stripe size="small">
         <el-table-column prop="username" label="学生" width="120"></el-table-column>
         <el-table-column prop="total_score" label="得分" width="80"></el-table-column>
@@ -437,7 +313,7 @@
     </el-dialog>
 
     <!-- ============ 学生报告弹窗 ============ -->
-    <el-dialog :title="studentReportTitle" :visible.sync="studentDialogVisible" width="760px" custom-class="dash-dialog">
+    <el-dialog :title="studentReportTitle" v-model="studentDialogVisible" width="760px" custom-class="dash-dialog">
       <div v-loading="studentReportLoading">
         <div v-if="studentReport">
           <div class="sr-summary">
@@ -464,7 +340,7 @@
     </el-dialog>
 
     <!-- ============ 代码对比弹窗 ============ -->
-    <el-dialog :title="codePairTitle" :visible.sync="codePairVisible" width="90%" top="20px" custom-class="dash-dialog code-compare-dialog">
+    <el-dialog :title="codePairTitle" v-model="codePairVisible" width="90%" top="20px" custom-class="dash-dialog code-compare-dialog">
       <div class="code-compare">
         <div class="code-side">
           <div class="code-side-header">
@@ -491,7 +367,7 @@
 
 <script>
 import api from '@oj/api'
-import * as echarts from 'echarts'
+import { School, Collection, Document, User, Search } from '@element-plus/icons-vue'
 import ClassList from '../school/ClassList.vue'
 import ClassHome from '../school/ClassHome.vue'
 import ExamCreate from '../school/ExamCreate.vue'
@@ -513,15 +389,11 @@ export default {
   },
   data () {
     return {
-      activeSection: 'stats',
-      section: 'stats',
+      section: '',
+      allClasses: false,
       editingSet: false,
       topics: [],
       bankPickerVisible: false,
-      // 学情统计
-      stats: null,
-      statsLoading: false,
-      chartInstances: {},
       // 题集
       sets: [],
       setsLoading: false,
@@ -529,6 +401,10 @@ export default {
       setForm: this.emptySetForm(),
       // 学生
       students: [],
+      reportClasses: [],
+      reportClassId: '',
+      studentRequest: 0,
+      studentLoadFailed: false,
       studentsLoading: false,
       studentDialogVisible: false,
       studentReportLoading: false,
@@ -559,159 +435,55 @@ export default {
     }
   },
   mounted () {
-    this.loadTopics()
-    this.loadSets()
-    this.loadStats()
-    window.addEventListener('resize', this.handleResize)
-    if (this.$route.query.section === 'class') this.switchSection('class')
-  },
-  beforeUnmount () {
-    window.removeEventListener('resize', this.handleResize)
-    this.disposeCharts()
+    this.openSection(this.$route.query.section)
   },
   computed: {
+    navigation () {
+      return [
+        ...(this.schoolEnabled ? [{ id: 'class', label: '班级与考试', group: '教学管理', icon: School }] : []),
+        { id: 'bank', label: '试题库', group: '教学资源', icon: Collection },
+        { id: 'sets', label: '题集管理', icon: Document },
+        { id: 'students', label: '学生报告', group: '练习分析', icon: User },
+        { id: 'check', label: '代码查重', icon: Search }
+      ]
+    },
     schoolEnabled () {
       return this.$store.getters.schoolEnabled
     },
     canAccess () {
       return !!(this.$store.getters.isTeacher || this.$store.getters.isAdminRole)
     },
-    trendChartOption () {
-      const s = this.stats || {}
-      const trend = s.submission_trend || []
-      return {
-        tooltip: { trigger: 'axis' },
-        grid: { left: 40, right: 20, top: 30, bottom: 30 },
-        xAxis: {
-          type: 'category',
-          data: trend.map(t => t.date.slice(5)),
-          axisLabel: { fontSize: 11, color: '#64748b' },
-          axisLine: { lineStyle: { color: '#cbd5e1' } }
-        },
-        yAxis: {
-          type: 'value',
-          minInterval: 1,
-          axisLabel: { fontSize: 11, color: '#64748b' },
-          splitLine: { lineStyle: { color: '#f1f5f9' } }
-        },
-        series: [{
-          name: '提交数',
-          type: 'line',
-          smooth: true,
-          symbol: 'circle',
-          symbolSize: 7,
-          data: trend.map(t => t.count),
-          itemStyle: { color: '#1e3a8a' },
-          lineStyle: { width: 3, color: '#1e3a8a' },
-          areaStyle: {
-            color: {
-              type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-              colorStops: [
-                { offset: 0, color: 'rgba(30,58,138,0.35)' },
-                { offset: 1, color: 'rgba(30,58,138,0.02)' }
-              ]
-            }
-          }
-        }]
-      }
-    },
-    scoreDistChartOption () {
-      const s = this.stats || {}
-      const dist = s.score_distribution || []
-      const colors = ['#ef4444', '#f59e0b', '#facc15', '#22c55e', '#1e3a8a']
-      return {
-        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 40, right: 20, top: 20, bottom: 30 },
-        xAxis: {
-          type: 'category',
-          data: dist.map(d => d.label),
-          axisLabel: { fontSize: 11, color: '#64748b' },
-          axisLine: { lineStyle: { color: '#cbd5e1' } }
-        },
-        yAxis: {
-          type: 'value',
-          minInterval: 1,
-          axisLabel: { fontSize: 11, color: '#64748b' },
-          splitLine: { lineStyle: { color: '#f1f5f9' } }
-        },
-        series: [{
-          type: 'bar',
-          barWidth: '55%',
-          data: dist.map((d, i) => ({ value: d.value, itemStyle: { color: colors[i % colors.length], borderRadius: [4, 4, 0, 0] } }))
-        }]
-      }
-    },
-    topicChartOption () {
-      const s = this.stats || {}
-      const dist = s.topic_distribution || []
-      const top = dist.slice(0, 8)
-      return {
-        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 80, right: 20, top: 20, bottom: 30 },
-        xAxis: {
-          type: 'value',
-          minInterval: 1,
-          axisLabel: { fontSize: 11, color: '#64748b' },
-          splitLine: { lineStyle: { color: '#f1f5f9' } }
-        },
-        yAxis: {
-          type: 'category',
-          data: top.map(t => t.topic).reverse(),
-          axisLabel: { fontSize: 11, color: '#475569' },
-          axisLine: { lineStyle: { color: '#cbd5e1' } }
-        },
-        series: [{
-          type: 'bar',
-          barWidth: '55%',
-          data: top.map(t => t.set_count).reverse().map(v => ({ value: v, itemStyle: { color: '#2d8cf0', borderRadius: [0, 4, 4, 0] } }))
-        }]
-      }
-    },
-    difficultyChartOption () {
-      const s = this.stats || {}
-      const dist = s.difficulty_distribution || []
-      const colors = { Low: '#22c55e', Mid: '#f59e0b', High: '#ef4444' }
-      return {
-        tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-        legend: { bottom: 0, textStyle: { fontSize: 12, color: '#64748b' } },
-        series: [{
-          type: 'pie',
-          radius: ['40%', '68%'],
-          center: ['50%', '45%'],
-          avoidLabelOverlap: true,
-          label: { show: true, formatter: '{b}\n{c}', fontSize: 12 },
-          labelLine: { length: 8, length2: 6 },
-          data: dist.map(d => ({ value: d.value, name: d.label, itemStyle: { color: colors[d.key] || '#2d8cf0' } }))
-        }]
-      }
-    }
   },
   watch: {
     '$route.query.section' (value) {
-      if (value === 'class') this.switchSection('class')
+      this.openSection(value)
     },
     schoolEnabled (enabled) {
-      if (!enabled && this.section === 'class') this.switchSection('stats')
+      this.openSection(this.$route.query.section)
     },
-    stats () {
-      if (this.section === 'stats' && this.stats) {
-        this.renderCharts()
-      }
-    }
   },
   methods: {
     // ---------- 通用 ----------
-    switchSection (s) {
-      if (s === 'class' && !this.schoolEnabled) return
+    openSection (value) {
+      const s = this.navigation.some(item => item.id === value) ? value : this.schoolEnabled ? 'class' : 'bank'
+      if (s === this.section) return
+      this.studentRequest++
       this.section = s
-      this.activeSection = s
-      if (s !== 'class') this.classNav = null
-      if (s === 'students' && !this.students.length) this.loadStudents()
-      if (s === 'sets' && !this.sets.length) this.loadSets()
-      if (s === 'stats') {
-        if (this.stats) this.renderCharts()
-        else this.loadStats()
+      this.classNav = null
+      this.studentDialogVisible = this.codePairVisible = this.subDialogVisible = false
+      this.checkResults = this.studentReport = this.currentStudentId = null
+      if (s === 'students') this.loadStudents()
+      if (s === 'sets') {
+        this.loadTopics()
+        this.loadSets()
       }
+    },
+    switchSection (s) {
+      if (s === this.section) {
+        if (s === 'class') this.classNav = { view: 'list' }
+        return
+      }
+      return this.$router.push({ query: { ...this.$route.query, section: s } })
     },
     loadTopics () {
       api.getTeacherTopics().then(res => {
@@ -879,51 +651,27 @@ export default {
     },
 
     // ---------- 学生 ----------
-    loadStudents () {
+    async loadStudents () {
+      const request = ++this.studentRequest
+      this.students = []
       this.studentsLoading = true
-      api.getTeacherStudents().then(res => {
-        this.students = res.data.data || res.data || []
-      }).catch(() => { this.$message.error('加载学生列表失败') })
-        .finally(() => { this.studentsLoading = false })
-    },
-    // ---------- 学情统计 ----------
-    loadStats () {
-      this.statsLoading = true
-      api.getTeacherStats().then(res => {
-        this.stats = res.data.data || res.data || null
-      }).catch(() => { this.$message.error('加载学情统计失败') })
-        .finally(() => { this.statsLoading = false })
-    },
-    renderCharts () {
-      this.$nextTick(() => {
-        this._renderChart('trendChart', this.trendChartOption)
-        this._renderChart('scoreDistChart', this.scoreDistChartOption)
-        this._renderChart('topicChart', this.topicChartOption)
-        this._renderChart('diffChart', this.difficultyChartOption)
-      })
-    },
-    _renderChart (refName, option) {
-      const el = this.$refs[refName]
-      if (!el) return
-      if (this.chartInstances[refName]) {
-        this.chartInstances[refName].dispose()
+      this.studentLoadFailed = false
+      try {
+        const { data } = await api.getTeacherStudents(this.reportClassId)
+        if (request !== this.studentRequest) return
+        this.reportClasses = data.classes || []
+        this.students = data.data || []
+      } catch (err) {
+        if (request !== this.studentRequest) return
+        this.studentLoadFailed = true
+        if (this.reportClassId && err.response?.status === 404) {
+          this.reportClassId = ''
+          this.reportClasses = []
+          this.$message.warning('该班级已不可访问，请刷新名单')
+        } else this.$message.error('加载学生列表失败')
+      } finally {
+        if (request === this.studentRequest) this.studentsLoading = false
       }
-      const inst = echarts.init(el)
-      inst.setOption(option || {})
-      this.chartInstances[refName] = inst
-    },
-    disposeCharts () {
-      Object.values(this.chartInstances).forEach(c => { try { c.dispose() } catch (e) {} })
-      this.chartInstances = {}
-    },
-    handleResize () {
-      Object.values(this.chartInstances).forEach(c => { try { c.resize() } catch (e) {} })
-    },
-    jumpStudentReport (row) {
-      this.switchSection('students')
-      this.$nextTick(() => {
-        if (row && (row.id || row.user_id)) this.viewStudentReport(row)
-      })
     },
     viewStudentReport (row) {
       this.studentDialogVisible = true
@@ -933,17 +681,19 @@ export default {
       this.aiAnalysisLoading = false
       this.studentReportTitle = `学生报告 - ${row.username}`
       this.currentStudentId = row.id || row.user_id
-      api.getTeacherStudentReport(row.id || row.user_id).then(res => {
+      const userId = this.currentStudentId
+      api.getTeacherStudentReport(userId).then(res => {
+        if (this.currentStudentId !== userId) return
         this.studentReport = res.data.data || res.data || {}
       }).catch(() => { this.$message.error('加载报告失败') })
-        .finally(() => { this.studentReportLoading = false })
-      this.loadAiAnalysis(row.id || row.user_id)
+        .finally(() => { if (this.currentStudentId === userId) this.studentReportLoading = false })
     },
     loadAiAnalysis (userId) {
       if (!userId) return
       this.aiAnalysisLoading = true
       this.aiAnalysis = ''
       api.getTeacherStudentAiAnalysis(userId).then(res => {
+        if (this.currentStudentId !== userId) return
         const d = res.data.data || res.data
         this.aiAnalysis = d.analysis || ''
       }).catch(() => { this.$message.error('AI分析失败') })
@@ -1089,66 +839,30 @@ export default {
 }
 
 .td-sidebar {
-  width: 220px;
-  flex-shrink: 0;
-  background: #1e3a8a;
-  color: #fff;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.1);
+  width: 200px; flex-shrink: 0; display: flex; flex-direction: column; overflow-y: auto;
+  background: #fff; border-right: 1px solid #dce4ef; color: #152b4c;
 }
-.sidebar-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 22px 20px;
-  font-size: 20px;
-  font-weight: 600;
-  color: #fff;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+.sidebar-title { display: grid; gap: 8px; padding: 24px 22px; font-size: 19px; font-weight: 700; }
+.sidebar-title small, .nav-heading, .content-toolbar > span { font-size: 13px; color: #61728b; font-weight: 400; }
+.sidebar-nav { display: grid; gap: 4px; padding: 0 12px 24px; }
+.nav-heading { margin: 18px 12px 6px; }
+.nav-item, .home-link { display: flex; align-items: center; gap: 11px; font: inherit; font-size: 15px;
+  background: transparent; color: #344865; border: 0; border-radius: 7px; cursor: pointer; padding: 12px; }
+.nav-item svg { width: 18px; height: 18px; }
+.nav-item:hover, .home-link:hover { background: #f2f5fa; }
+.nav-item.active { color: #1b51b8; background: #eaf1ff; font-weight: 600; }
+.home-link { margin: auto 12px 14px; }
+@media (max-width: 900px) {
+  .td-layout { flex-direction: column; }
+  .td-sidebar { width: 100%; border-bottom: 1px solid #dce4ef; }
+  .sidebar-title, .nav-heading, .home-link { display: none; }
+  .sidebar-nav { display: flex; overflow-x: auto; padding: 6px; }
+  .nav-item { white-space: nowrap; }
+  .td-layout .td-content { padding: 12px; }
 }
-.sidebar-title i {
-  font-size: 24px;
-}
-.sidebar-nav {
-  padding: 12px 0;
-  display: flex;
-  flex-direction: column;
-}
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 22px;
-  color: #fff;
-  font-size: 15px;
-  cursor: pointer;
-  position: relative;
-  transition: background 0.2s;
-  opacity: 0.9;
-}
-.nav-item i { font-size: 18px; }
-.nav-item:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-.nav-item.active {
-  background: rgba(255, 255, 255, 0.18);
-  opacity: 1;
-  font-weight: 600;
-}
-.nav-item.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: #fff;
-}
-
 .td-content {
   flex: 1;
-  background: #fff;
+  background: #f5f7fb;
   padding: 24px 28px;
   overflow-y: auto;
   min-width: 0;
@@ -1340,112 +1054,9 @@ export default {
   border-color: #1e3a8a;
 }
 
-/* ============ 学情统计 ============ */
-.stats-wrap {
-  min-height: 200px;
-}
-.stat-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.stat-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 18px 20px;
-  border-radius: 12px;
-  color: #fff;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
-  position: relative;
-  overflow: hidden;
-}
-.stat-card::after {
-  content: '';
-  position: absolute;
-  right: -18px;
-  top: -18px;
-  width: 70px;
-  height: 70px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-}
-.stat-card > i {
-  font-size: 36px;
-  opacity: 0.95;
-  z-index: 1;
-}
-.stat-card .sc-body {
-  display: flex;
-  flex-direction: column;
-  z-index: 1;
-}
-.stat-card .sc-num {
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.stat-card .sc-label {
-  font-size: 13px;
-  opacity: 0.92;
-  margin-top: 2px;
-}
-.sc-blue { background: linear-gradient(135deg, #1e3a8a, #2950b3); }
-.sc-cyan { background: linear-gradient(135deg, #0ea5e9, #06b6d4); }
-.sc-orange { background: linear-gradient(135deg, #f97316, #fb923c); }
-.sc-green { background: linear-gradient(135deg, #16a34a, #22c55e); }
-.sc-purple { background: linear-gradient(135deg, #7c3aed, #a855f7); }
-.sc-red { background: linear-gradient(135deg, #dc2626, #ef4444); }
-
-.charts-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-.chart-card {
-  background: #fff;
-  border-radius: 12px;
-  padding: 16px 18px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-  border: 1px solid #f0f2f5;
-}
-.chart-card-table {
-  overflow-x: auto;
-}
-.chart-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #1e3a8a;
-  margin: 0 0 12px;
-  padding-left: 8px;
-  border-left: 3px solid #1e3a8a;
-}
-.chart-box {
-  width: 100%;
-  height: 280px;
-}
-.chart-box :deep(.echarts){
-  width: 100% !important;
-  height: 100% !important;
-}
-.recent-title {
-  margin-left: 6px;
-  color: #475569;
-}
-.stats-empty {
-  text-align: center;
-  padding: 60px 20px;
-  color: #c0c4cc;
-}
-.stats-empty i {
-  font-size: 56px;
-}
-.stats-empty p {
-  font-size: 15px;
-  margin-top: 14px;
-}
+.report-toolbar { flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.report-toolbar .el-select { width: min(320px, 100%); }
+.report-caption { margin: 0 0 14px; color: #64748b; font-size: 13px; }
 
 /* ============ 代码查重 ============ */
 .check-toolbar {
@@ -1506,9 +1117,4 @@ export default {
   padding: 16px;
 }
 
-@media (max-width: 1024px) {
-  .charts-row {
-    grid-template-columns: 1fr;
-  }
-}
 </style>

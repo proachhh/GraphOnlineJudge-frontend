@@ -35,10 +35,13 @@
             </select></label>
             <div class="wide">
               <div class="toolbar"><span>参加班级</span><span class="muted">跨班学生按账号去重</span></div>
+              <label v-if="$store.getters.isAdminRole" class="scope-choice">
+                <input type="checkbox" v-model="includeOthers" /> 同时显示其他教师的班级
+              </label>
               <div class="class-choices">
-                <label v-for="group in groups" :key="group.id" :class="{ picked: form.class_ids.includes(group.id) }">
+                <label v-for="group in visibleGroups" :key="group.id" :class="{ picked: form.class_ids.includes(group.id) }">
                   <input v-model="form.class_ids" :disabled="!!plan.makeup_of" type="checkbox" :value="group.id" />
-                  {{ group.name }} <small>{{ group.member_count }} 人</small>
+                  {{ group.name }} <small>{{ group.teacher }} · {{ group.member_count }} 人{{ group.management === 'authorized' ? ' · 授权' : '' }}</small>
                 </label>
               </div>
               <small v-if="!groups.length" class="warning">没有可管理的正常班级</small>
@@ -183,7 +186,7 @@ export default {
   emits: ['back'],
   data: () => ({
     phases, showKey: false, step: 1, paper: 1, loading: true, failed: false, busy: false, groups: [], plan: {}, form: initialForm(),
-    query: '', addition: '', saved: '', steps: ['基本信息', '考试配置', '试卷组卷', '试卷预览', '确认发布'],
+    includeOthers: false, query: '', addition: '', saved: '', steps: ['基本信息', '考试配置', '试卷组卷', '试卷预览', '确认发布'],
     switches: [
       { key: 'shuffle_questions', name: '随机题序', off: '固定题序', note: '每位学生独立打乱题序，重新进入时保持不变。' },
       { key: 'shuffle_choices', name: '随机选项', off: '固定选项', note: '仅打乱单选、多选题。含“以上均是”等依赖顺序的选项时请关闭。' },
@@ -198,6 +201,10 @@ export default {
     ]
   }),
   computed: {
+    visibleGroups () {
+      return this.groups.filter(g => g.management !== 'admin' || this.includeOthers ||
+        g.id === this.cid || this.form.class_ids.includes(g.id))
+    },
     cid () { return Number(this.classId || this.$route.params.classId) },
     homework () { return this.form.exam_type === 'homework' },
     published () { return !!this.plan.exam_id },
@@ -226,7 +233,7 @@ export default {
       this.loading = true
       this.failed = false
       try {
-        const res = await api.getMyClasses()
+        const res = await api.getMyClasses(this.$store.getters.isAdminRole ? 'all' : 'mine')
         this.groups = res.data.data.filter(g => g.is_manager && g.status === 'active')
         const id = this.embedded ? this.planId : this.$route.query.plan
         if (id) {

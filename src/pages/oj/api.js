@@ -356,8 +356,9 @@ export default {
     return ajax(`exercise/teacher/bank/questions/${id}/delete/`, 'delete')
   },
   // Teacher - Students
-  getTeacherStudents () {
-    return ajax('exercise/teacher/students/', 'get')
+  getTeacherStudents (classId) {
+    const params = classId ? { class_id: classId } : {}
+    return ajax('exercise/teacher/students/', 'get', { params })
   },
   getTeacherStudentReport (userId) {
     return ajax(`exercise/teacher/students/${userId}/report/`, 'get')
@@ -367,9 +368,6 @@ export default {
   },
   getTeacherTopics () {
     return ajax('exercise/teacher/topics/', 'get')
-  },
-  getTeacherStats () {
-    return ajax('exercise/teacher/stats/', 'get')
   },
   teacherCodeCheck (params) {
     return ajax('exercise/teacher/code-check/', 'get', { params })
@@ -463,8 +461,8 @@ export default {
     return ajax('forum/mute_status/', 'get')
   },
   // ==================== 班级 ====================
-  getMyClasses () {
-    return ajax('school/class/', 'get')
+  getMyClasses (scope = 'mine') {
+    return ajax('school/class/', 'get', { params: { scope } })
   },
   getGrants () {
     return ajax('school/class/grant/', 'get')
